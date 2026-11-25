@@ -447,10 +447,11 @@ pub fn sanitize(event: &ProbeEvent) -> ProbeEvent {
                     payload.insert(
                         (*key).into(),
                         json!(
-                            text.chars()
-                                .filter(|c| !c.is_control())
-                                .take(512)
-                                .collect::<String>()
+                            if *key == "content" {
+                                text.chars().filter(|c| !c.is_control()).collect::<String>()
+                            } else {
+                                text.chars().filter(|c| !c.is_control()).take(512).collect::<String>()
+                            }
                         ),
                     );
                 }

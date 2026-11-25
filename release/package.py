@@ -121,10 +121,13 @@ def migrate_wechat_recipient(directory):
 
 
 def validate_configs(binary, directory):
-    migrate_unified(directory)
-    migrate_recording(directory)
-    migrate_likes(directory)
-    migrate_wechat_recipient(directory)
+    if binary and Path(binary).is_file():
+        subprocess.run([binary, 'moderation', 'migrate-configs', '--directory', directory], check=True)
+    else:
+        migrate_unified(directory)
+        migrate_recording(directory)
+        migrate_likes(directory)
+        migrate_wechat_recipient(directory)
     for overlay in directory.glob('*.room-overrides.json'):
         name = overlay.name.removesuffix('.room-overrides.json')
         config = directory / (name + '.yml')
@@ -162,6 +165,11 @@ def host_target():
     return f'{system}-{arch}'
 
 
+def release_doc_path(repo, name):
+    archived = repo / 'docs' / 'releases' / name
+    return archived if archived.is_file() else repo / 'docs' / name
+
+
 def release_assets(repo, version, target='macos-arm64', binary=None):
     assets = {
         ('live-archive-core.exe' if target.startswith('windows-') else 'live-archive-core'):
@@ -174,8 +182,9 @@ def release_assets(repo, version, target='macos-arm64', binary=None):
         'tools/funasr_asr_worker.py': repo / 'tools/funasr_asr_worker.py',
         'tools/startlux_service.py': repo / 'tools/startlux_service.py',
         '本地留言评分说明.md': repo / 'docs/moderation-decision.md',
+        'AI回复建议说明.md': repo / 'docs/moderation-deepseek.md',
         'THIRD_PARTY_NOTICES.md': repo / 'THIRD_PARTY_NOTICES.md',
-        '使用说明.md': repo / f'docs/moderation-release-{version}.md',
+        '使用说明.md': release_doc_path(repo, f'moderation-release-{version}.md'),
     }
     assets.update({f'config/{name}': repo / 'release' / name for name in CONFIGS})
     desktop_windows = target.startswith('windows-') and tuple(map(int, version.split('.'))) >= (0, 3, 80)
@@ -185,7 +194,8 @@ def release_assets(repo, version, target='macos-arm64', binary=None):
         assets['Windows使用说明.md'] = repo / 'docs/windows.md'
         if desktop_windows:
             desktop = 'live-archive-tauri.exe' if tuple(map(int, version.split('.'))) >= (0, 5, 0) else 'live-archive-gui.exe'
-            assets['启动场控.exe'] = repo / 'target/release' / desktop
+            assets['启动场控.exe'] = (repo / 'crates/live-archive-tauri/target/release' / desktop
+                                   if desktop == 'live-archive-tauri.exe' else repo / 'target/release' / desktop)
     for name in ['moderation-release-0.2.0.md', 'moderation-release-0.2.1.md',
                  'moderation-release-0.2.2.md', 'moderation-release-0.2.3.md',
                  'moderation-release-0.2.4.md', 'moderation-release-0.2.5.md',
@@ -198,8 +208,14 @@ def release_assets(repo, version, target='macos-arm64', binary=None):
                  'moderation-keywords.md', 'moderation-recording.md', 'moderation-likes.md', 'asr-local-development.md',
                  f'moderation-release-{version}.md', 'moderation-next-version.md',
                  'moderation-welcome.md', 'moderation-timeline.md']:
-        assets[f'docs/{name}'] = repo / 'docs' / name
+        assets[f'docs/{name}'] = release_doc_path(repo, name) if name.startswith('moderation-release-') else repo / 'docs' / name
     return assets
+
+
+def verify_binary_version(binary, version):
+    actual = subprocess.check_output([binary, '--version'], text=True, encoding='utf-8').strip()
+    if not actual.endswith(' ' + version):
+        raise RuntimeError(f'Binary version mismatch: {binary}: expected {version}, got {actual}')
 
 
 def archive_release(output, assets, target=None):
@@ -239,6 +255,10 @@ def main():
     if source is not None and not source.is_dir():
         raise SystemExit(f'Config source does not exist: {source}')
     assets = release_assets(repo, version, args.target, args.binary.resolve() if args.binary else None)
+    if not args.inherit_config_only:
+        verify_binary_version(assets['live-archive-core.exe' if args.target.startswith('windows-') else 'live-archive-core'], version)
+        if args.target.startswith('windows-') and tuple(map(int, version.split('.'))) >= (0, 5, 0):
+            verify_binary_version(assets['启动场控.exe'], version)
     if args.asr_config:
         assets['asr.dev.json'] = args.asr_config.resolve(strict=True)
     if args.inherit_config_only:
@@ -258,7 +278,7 @@ def main():
             if relative.endswith(('.sh','.command')) or relative == 'live-archive-core':
                 destination.chmod(0o755)
     binary = output / ('live-archive-core.exe' if args.target.startswith('windows-') else 'live-archive-core')
-    assert subprocess.check_output([binary, '--version'], text=True, encoding='utf-8').strip().endswith(version)
+    verify_binary_version(binary, version)
     if source is not None:
         backup = inherit_config(source, output, lambda directory: validate_configs(binary, directory),
                                 keep_backup=args.inherit_config_only)

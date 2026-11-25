@@ -1,187 +1,68 @@
-# Live Archive Core
+# Live Archive
 
-Rust recording core for a GPUI-based desktop application. It targets Windows, macOS and Linux; the UI can be supplied by a Windows-capable GPUI distribution later without coupling it to the recorder.
+跨平台直播场控与录制工具（支持抖音直播与微信视频号），由 Rust 核心服务、本地中控台 Web UI 以及 Windows Tauri 桌面壳组成。
 
-## Current scope
+## 核心能力
 
-- SQLite-backed recording tasks and status transitions.
-- A platform resolver boundary for Douyin and WeChat Channels.
-- FFmpeg process recording, `.ts` segment output, cancellation and safe file names.
-- Unattended monitoring with offline polling, bounded exponential retry, and
-  cooperative cancellation.
-- User-editable TOML configuration for rooms and authorized sessions.
+- **统一场控与多房间并发**：单中控进程管理多平台、多直播间任务，独立房间配置与跨房间共享账号频率预算。
+- **自动互动规则**：礼物合批感谢（支持价值分档话术池与不重复随机）、进场合并欢迎、高灯牌/粉丝团欢迎、升级祝贺、定时文案与评论关键词自动回复。
+- **实时时间线与 AI 辅助回复**：整合主播本地实时语音转写（FunASR / FireRedASR2）与公屏留言，支持本地留言评分与可选的 DeepSeek 回复建议（人工确认发送，API Key 存于系统凭据管理器）。
+- **集成直播录制**：在直播页直接触发录制，基于 FFmpeg 输出 `.ts` 分段，通过共享下载任务列表暂停、继续或移除；支持自动监控、指数退避重试与优雅收尾。
+- **独立审计与留存**：SQLite（WAL 模式）持久化任务、原始抓取与动作审计，支持自动过期清理与空闲磁盘回收。
 
-The shipped Douyin/WeChat resolvers intentionally report `NotConfigured`: each integration must obtain media URLs through an account/session the user is authorized to use, and must not circumvent DRM or access controls.
+> 抖音/视频号媒体与互动流程均基于用户已授权的本机会话，不绕过 DRM 或访问控制。
 
-## Run
+## 快速上手
 
-Windows 开发、ZIP 打包和双击启动步骤见 [Windows 使用说明](docs/windows.md)。
+### 统一中控入口（推荐）
+
+- **Windows（0.5.x 发布包）**：双击 `启动场控.exe` 打开 Tauri 桌面中控台，详见 [Windows 使用说明](docs/windows.md) 与 [统一入口说明](docs/moderation-unified.md)。
+- **macOS**：双击 `启动场控.command` 或执行 `./run.sh` 打开本地浏览器控制页。
+
+### 常用 CLI 命令
 
 ```sh
-# Create the user configuration template, edit it, then import it.
-cargo run -- config init
-# The command prints the platform-appropriate default path.
-cargo run -- config apply
-# Or keep a project-local file:
-cargo run -- --config ./live-archive.toml config init
-cargo run -- --config ./live-archive.toml config apply
+# 校验配置
+cargo run -- moderation check --config release/douyin-auto.yml
+cargo run -- moderation check-controller --config release/unified.yml
 
-# The older one-off commands remain available.
-cargo run -- add douyin https://live.douyin.com/example --name creator
+# 启动统一中控
+cargo run -- moderation serve --config release/unified.yml
+
+# 传统单流录制与配置管理
+cargo run -- config init
+cargo run -- config apply
 cargo run -- list
 cargo run -- doctor
-cargo run -- history <task-id>
-# Save an authorized session without putting it in shell history or SQLite.
-printf '%s' 'your-cookie-or-session' | cargo run -- auth set douyin
-cargo run -- auth status douyin
-# Resolve the saved-session Douyin room and record it.
-cargo run -- record-douyin <task-id>
-# Record a direct stream URL that you obtained through an authorized workflow.
 cargo run -- record <task-id> 'https://example.com/authorized-live.m3u8'
-# Keep monitoring after a recording ends (for an authorized test stream).
 cargo run -- watch <task-id> 'https://example.com/authorized-live.m3u8' --offline-poll-seconds 30
-# Capture every WeChat Channels room that you open. The command creates local
-# recording tasks automatically from the page-observed anchor identity.
 cargo run -- wechat-capture --consent
 ```
 
-When no `--config` is supplied, a `live-archive.toml` in the current directory
-is selected first; otherwise the platform-specific user configuration location
-is used.
+未指定 `--config` 时，优先使用当前目录下的 `live-archive.toml`，否则使用平台默认配置路径。凭据保存在操作系统凭据管理器中，不写入 SQLite。
 
-`config apply` creates or updates rooms matched by platform + room URL and
-imports each configured `auth.session` into the operating-system credential
-store. It never stores sessions in SQLite and does not delete omitted rooms.
-The configuration itself contains secrets, so do not commit it or share it.
+## 本地开发与打包
 
-For a WeChat Channels room no configuration is needed during testing. Start
-`wechat-capture --consent` and open every desired live room. It keeps a
-discovery list in the terminal. Click the page's "录制直播" button to start
-recording immediately; use `list` to show tasks, `stop <number>` or `stop all`
-to stop them, and `quit` to restore the original system proxy. The proxy only
-intercepts page/script traffic; live CDN media is transparently forwarded.
+- **开发构建**：`cargo build -p live-archive-core`
+- **发布构建**：`cargo build -p live-archive-core --release --locked`
+- **本地打包**：`python -X utf8 release/package.py`
+  - 自动继承 `dist/` 中上一版本的 `config` 目录（保留用户配置，新配置使用模板默认值），校验通过后替换并生成安装包与 `.sha256`。
+  - 修复已生成版本可使用 `--inherit-config-only`（原配置会备份到 `config.before-inherit`）。
+- **云端发布**：推送 `v<版本号>` 标签后，[.github/workflows/build.yml](.github/workflows/build.yml) 会在原生 Windows x64 与 macOS arm64 构建机上运行测试并同步发布 GitHub Release。
 
-## 统一场控入口
+## 架构概览
 
-Windows 0.5.0 发布包双击 `启动场控.exe`，打开复用 Web 控制页的 Tauri 桌面中控；macOS 双击 `启动场控.command` 或执行 `./run.sh`，打开浏览器控制页。均支持场控开关、录制与共享下载任务。实际房间配置沿用原自动配置；详见 [统一入口说明](docs/moderation-unified.md)。
+- `src/`：核心 Rust 库与 CLI（录制、SQLite 存储、代理/注入生命周期、场控引擎 `src/moderation/`）。
+- `crates/live-archive-tauri/`：Windows 桌面中控壳（Tauri v2，复用本地 Web 中控台）。
+- `assets/moderation/`：中控台前端（`dashboard.html`）、抖音用户脚本与平台适配脚本、mitmproxy 插件。
+- `assets/wechat_capture/`：视频号直播页面兼容资源。
+- `tools/`：本地 ASR（FunASR）、StartLux 评分服务与原始日志读取脚本。
+- `release/`：默认配置模板、启动脚本与打包校验脚本。
 
-## 场控内录制
+## 专题文档
 
-场控已集成抖音和视频号录制，继续使用原场控启动脚本，在直播页点击“录制直播”，通过下载任务列表暂停、继续或移除；无需另启录制代理。旧配置可继续使用，打包时继承上一版本 config。详见 [录制说明](docs/moderation-recording.md)。
-
-## Architecture and license
-
-The first smart moderation increment provides a read-only Douyin injection
-probe. It pairs a page with a local Rust bridge, observes DOM comments and
-network metadata, and records bounded samples in a separate SQLite journal.
-By default it does not decode gift/level events. It cannot send chat. UI development remains
-paused. See [M0 setup and verification](docs/moderation-m0.md) for the actual
-command, proxy setup, limitations, and tests.
-
-M1 adds a platform-neutral offline rules engine and deterministic JSONL replay
-for gift batching, welcomes, and level upgrades. It produces preview action
-logs without attaching to a live page or executing chat. See
-[M1 replay and verification](docs/moderation-m1.md) for runnable fixtures.
-
-The optional `moderation probe --rules-preview` now connects a bounded Douyin
-WebSocket decoder to live preview rules. See [online integration testing](docs/moderation-online.md)
-for the browser steps, current coverage, and pause reasons. Gift coverage is
-partial; real chat execution remains pending.
-
-M2's first increment adds optional `--rules-preview --scheduler-preview` for
-rate-limited dispatch simulation, queue priority, gift reopening and expiry.
-It does not issue chat commands. See [M2 browser integration testing](docs/moderation-m2.md).
-
-Optional `--fill-preview` adds a typed fill-only executor and audited receipts.
-It writes a draft into the chat input without clicking send, keyboard submission
-or platform send requests. A fixed `--fill-test-text` can test the input without
-waiting for gifts. See [fill-only integration testing](docs/moderation-fill.md).
-
-Moderation also supports a versioned YAML file with rule switches, templates,
-resource limits and preview scheduling budgets. Copy `moderation.example.yml`
-to `moderation.yml`, validate with `moderation check --config moderation.yml`,
-then start with `moderation run --config moderation.yml`. All modes keep chat
-submission disabled. See [YAML configuration and integration testing](docs/moderation-config.md).
-
-The 0.3.0 release adds a shared controller for concurrent platforms and room tasks,
-with per-room journals and cross-room account budgets. See [controller setup](docs/moderation-release-0.3.0.md).
-
-The 0.2.7 patch accepts longer WeChat user identities and fixes the raw-log proxy route.
-See [gift recognition fix](docs/moderation-release-0.2.7.md).
-
-The 0.2.6 release automatically expires local logs and caps raw captures, with preserved runs
-and idle disk reclamation. See [retention settings](docs/moderation-release-0.2.6.md).
-
-The 0.2.5 release records injected incoming live messages before decoding and filtering
-in a separate local raw journal. See [development logging](docs/moderation-release-0.2.5.md).
-
-The 0.2.4 release shares configurable gift wording and a random emoji suffix
-between both platforms. See [wording setup](docs/moderation-release-0.2.4.md).
-The 0.2.3 patch opens the collapsed WeChat chat editor for pending thanks,
-with real-page continuous submission verified. See [0.2.3 setup](docs/moderation-release-0.2.3.md).
-The 0.2.2 patch fixes nested comment-control selection; see
-[update instructions](docs/moderation-release-0.2.2.md).
-The 0.2.1 release adds explicitly configured automatic submission; see
-[automatic submission setup](docs/moderation-release-0.2.1.md).
-The 0.2.0 gift-thanks release supports Douyin and WeChat desktop input filling
-with manual sending and no quantities. See [release setup](docs/moderation-release-0.2.0.md).
-WeChat desktop live-page injection also has an observation-only probe using the same
-proxy approach. `moderation.wechat.example.yml` enables bounded network-shape
-diagnostics without storing raw network bodies or issuing chat actions.
-Text and reward gift candidates now support document-local deduplication and
-acknowledged storage; gift quantity semantics and room identity remain unverified.
-Use `moderation inspect-gifts --journal data/moderation-wechat/moderation-probe.sqlite3`
-to inspect anonymized candidate count sequences without starting a proxy or rules.
-See [WeChat desktop injection testing](docs/moderation-wechat.md).
-
-The WeChat example enables `injection.system_proxy: true` to reuse recording's
-native proxy and CA setup. HTTP/HTTPS proxy settings are restored on shutdown;
-the local CA remains trusted for later sessions.
-
-Live Archive is self-contained: recording tasks, the local capture endpoint,
-the page observer, and the proxy lifecycle live in this Rust workspace. The
-small set of browser-compatibility resources required by the existing WeChat
-Channels flow is maintained under `assets/wechat_capture/`; no upstream source
-tree, Go service, build tooling, or unrelated features are vendored. License
-and provenance information are in [LICENSE](LICENSE) and
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
-
-## Next increments
-
-1. Add an authenticated, policy-compliant Douyin resolver with fixture-based parser tests.
-2. Add the user-approved local-proxy capture flow for WeChat Channels, including explicit certificate/proxy consent and restoration.
-3. Add scheduler/retry policy and a GPUI-compatible desktop shell.
-
-视频号可选候选礼物感谢日志预览：在 `mode: observe` 下设置 YAML `candidate_preview.enabled: true` 与明确选定的 `candidate_preview.recipient_user_id`。先用 `moderation inspect-gift-targets --journal data/moderation-wechat/moderation-probe.sqlite3` 列出最新采集的来源目标。按用户等待 5 秒并合并名称，只写终端和独立日志表，不填入或发送；目标/数量/尾条限制见 [视频号说明](docs/moderation-wechat.md)。
-
-The 0.3.1 release improves gift ingestion and records network chat echoes separately from local submissions. See [delivery evidence and upgrade notes](docs/moderation-release-0.3.1.md).
-
-The 0.3.2 release adds configurable value-tier gift wording pools with random selection and repeat avoidance. See [wording presets](docs/moderation-release-0.3.2.md).
-
-The 0.3.3 release refreshes all 38 gift wording presets with a more energetic livestream style.
-
-The 0.3.4 release fixes WeChat Ret/ret echo parsing and resumes queued thanks after a durable matching echo, without retrying the uncertain submission. See [recovery behavior](docs/moderation-release-0.3.4.md).
-
-The 0.3.5 release supports shared platform-scoped nickname tables and per-room overrides for gift thanks. See [nickname mapping](docs/moderation-release-0.3.5.md).
-
-The 0.3.7 release fixes WeChat anonymous donor names using their public mystery-viewer badge number. See [nickname fix](docs/moderation-release-0.3.7.md).
-
-The 0.3.6 release adds room-scoped periodic random messages with gift priority and shared account budgets. See [timed messages](docs/moderation-release-0.3.6.md).
-
-进场欢迎支持抖音和桌面视频号，每个直播间收集 30 秒后合并一条；重复进场去重，长名单自动缩短。配置、识别范围和验证说明见 [进场用户合并欢迎](docs/moderation-welcome.md)。
-
-本地发布时运行 `python3 release/package.py`，打包流程会自动继承 `dist` 中上一版本的整个 `config` 目录，保留旧配置值和自定义文件，新版本新增的配置文件使用模板默认值。校验通过后再替换配置，压缩包也包含继承后的配置。修复已生成版本可使用 `--inherit-config-only`，原目标配置会备份到该版本目录下的 `config.before-inherit`（重名时添加编号）。
-
-本地开发使用 `cargo build -p live-archive-core`；本地优化构建使用 `cargo build -p live-archive-core --release --locked`。两者默认只构建当前系统与 CPU 架构，`python -X utf8 release/package.py` 也只打包当前平台，并仅从相同平台的旧版本继承配置。
-
-推送 `v<版本号>` 标签后，[发布流程](.github/workflows/build.yml) 在两台原生构建机上同时测试和打包 Windows x64（ZIP）与 Mac Apple Silicon（arm64，tar.gz）。两个目标全部成功、版本号与标签一致、安装包及 SHA-256 文件齐全且校验通过后，才统一发布到同一个 GitHub Release。云端使用仓库中的默认配置，不继承本机配置；各平台的 Python、FFmpeg 和语音模型仍需单独准备。
-
-评论关键词自动回复支持抖音、视频号，多个关键词可共用回复并共享冷却。见 [配置说明](docs/moderation-keywords.md)。发布打包继承上一版本 config。
-
-中控支持使用 DeepSeek 自动挑选近期主播语音或公屏留言并生成回复建议，默认每 60 秒最多请求一次，需要人工确认发送。设置方法和费用说明见 [DeepSeek 自动回复建议](docs/moderation-deepseek.md)。
-
-Windows 0.3.68 更新及升级步骤见 [发布说明](docs/moderation-release-0.3.68.md)。
-
-0.3.70 起 Windows 与 Mac Apple Silicon 同步发布，见 [升级说明](docs/moderation-release-0.3.70.md)。
-
-Windows 0.5.11 中控灯牌显示更新见 [发布说明](docs/moderation-release-0.5.11.md)。
+- 统一入口与配置：[统一入口说明](docs/moderation-unified.md) · [YAML 配置说明](docs/moderation-config.md) · [Windows 使用说明](docs/windows.md)
+- 互动规则：[进场欢迎](docs/moderation-welcome.md) · [关键词回复](docs/moderation-keywords.md) · [点赞配置](docs/moderation-likes.md) · [定时文案](docs/moderation-release-0.3.6.md)
+- 录制与语音：[场控内录制](docs/moderation-recording.md) · [本地 ASR 开发指南](docs/asr-local-development.md)
+- AI 辅助：[本地留言评分](docs/moderation-decision.md) · [DeepSeek 自动回复建议](docs/moderation-deepseek.md)
+- 许可与第三方声明：[LICENSE](LICENSE) · [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)

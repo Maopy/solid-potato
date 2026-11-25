@@ -39,7 +39,10 @@ def main():
     args = parser.parse_args()
     repo = Path(__file__).resolve().parents[1]
     version = tomllib.loads((repo / 'Cargo.toml').read_text(encoding='utf-8'))['package']['version']
-    if not (repo / 'docs' / f'moderation-release-{version}.md').is_file():
+    if not (
+        (repo / 'docs' / 'releases' / f'moderation-release-{version}.md').is_file()
+        or (repo / 'docs' / f'moderation-release-{version}.md').is_file()
+    ):
         raise SystemExit(f'Missing release notes for {version}')
     for name in verify_artifacts(args.directory, version, args.tag):
         print(f'Verified: {name}')

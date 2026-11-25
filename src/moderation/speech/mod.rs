@@ -1,203 +1,31 @@
 //! Local, opt-in live transcription with recent page text and bounded room history.
 use anyhow::{Context, Result, bail};
-use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
+use serde::Serialize;
 use std::{
-    collections::{BTreeMap, VecDeque},
-    path::{Path, PathBuf},
+    collections::VecDeque,
     process::Stdio,
     sync::{Arc, Mutex, OnceLock},
     time::Duration,
 };
 use tokio::{
-    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
+    io::AsyncReadExt,
     process::Command,
     sync::{Semaphore, mpsc},
     task::JoinHandle,
 };
 use url::Url;
 
-#[path = "speech_segments.rs"]
-mod segments;
-use segments::{FRAME_BYTES, FRAME_MS, Frame, Segmenter, Utterance};
 
+mod config;
+mod segments;
+mod worker;
+
+pub use config::Config;
+use segments::{FRAME_BYTES, FRAME_MS, Frame, Segmenter, Utterance};
+use worker::{FunAsrWorker, classify_frames, recognize};
 const LINES: usize = 3;
 static INFERENCE: OnceLock<Semaphore> = OnceLock::new();
 
-#[derive(Clone, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct Config {
-    provider: String,
-    runner: PathBuf,
-    #[serde(rename = "source")]
-    _source: PathBuf,
-    executable: PathBuf,
-    ffmpeg: PathBuf,
-    model: PathBuf,
-    model_sha256: String,
-    language: String,
-    threads: usize,
-    use_gpu: bool,
-    vad_model: PathBuf,
-    punc_model: PathBuf,
-    hotwords_file: PathBuf,
-    sentence_pause_ms: usize,
-    max_sentence_ms: usize,
-    speaker_model: PathBuf,
-    speaker_references: BTreeMap<String, PathBuf>,
-    #[serde(skip)]
-    active_speaker_reference: PathBuf,
-}
-impl Default for Config {
-    fn default() -> Self {
-        let executable = std::env::current_exe().unwrap_or_default();
-        let dist = executable
-            .parent()
-            .and_then(Path::parent)
-            .unwrap_or(Path::new("dist"));
-        Self {
-            provider: "funasr_paraformer".into(),
-            runner: PathBuf::new(),
-            _source: PathBuf::new(),
-            executable: "python".into(),
-            ffmpeg: "ffmpeg".into(),
-            model: dist.join(".live-archive-models/FunASR-seaco-paraformer"),
-            model_sha256: "3d491689244ec5dfbf9170ef3827c358aa10f1f20e42a7c59e15e688647946d1".into(),
-            language: "zh".into(),
-            threads: 4,
-            use_gpu: true,
-            vad_model: PathBuf::new(),
-            punc_model: PathBuf::new(),
-            hotwords_file: PathBuf::from("config/asr-hotwords.txt"),
-            sentence_pause_ms: 250,
-            max_sentence_ms: 60000,
-            speaker_model: PathBuf::new(),
-            speaker_references: BTreeMap::new(),
-            active_speaker_reference: PathBuf::new(),
-        }
-    }
-}
-impl Config {
-    fn select_speaker(&mut self, room: Option<&str>) {
-        self.active_speaker_reference = room
-            .and_then(|key| self.speaker_references.get(key))
-            .cloned()
-            .unwrap_or_default();
-    }
-    fn discover() -> Result<Self> {
-        let executable = std::env::current_exe()?;
-        let path = if let Some(path) = std::env::var_os("LIVE_ARCHIVE_ASR_CONFIG") {
-            Some(PathBuf::from(path))
-        } else {
-            executable
-                .ancestors()
-                .skip(1)
-                .take(4)
-                .map(|p| p.join("asr.dev.json"))
-                .find(|p| p.is_file())
-        };
-        let Some(path) = path else {
-            return Ok(Self::default());
-        };
-        let mut config: Self =
-            serde_json::from_slice(&std::fs::read(&path).context("无法读取本地语音配置")?)
-                .context("本地语音配置格式错误")?;
-        let base = path.parent().context("语音配置路径无效")?;
-        if config.model.is_relative() {
-            config.model = base.join(&config.model);
-        }
-        if !config.vad_model.as_os_str().is_empty() && config.vad_model.is_relative() {
-            config.vad_model = base.join(&config.vad_model);
-        }
-        if !config.punc_model.as_os_str().is_empty() && config.punc_model.is_relative() {
-            config.punc_model = base.join(&config.punc_model);
-        }
-        if !config.hotwords_file.as_os_str().is_empty() && config.hotwords_file.is_relative() {
-            config.hotwords_file = base.join(&config.hotwords_file);
-        }
-        if !config.speaker_model.as_os_str().is_empty() && config.speaker_model.is_relative() {
-            config.speaker_model = base.join(&config.speaker_model);
-        }
-        for reference in config.speaker_references.values_mut() {
-            if reference.is_relative() {
-                *reference = base.join(&*reference);
-            }
-        }
-        for p in [
-            &mut config.ffmpeg,
-            &mut config.executable,
-            &mut config.runner,
-        ] {
-            if p.is_relative() && p.components().count() > 1 {
-                *p = base.join(&*p);
-            }
-        }
-        Ok(config)
-    }
-    fn vad_path(&self) -> PathBuf {
-        if !self.vad_model.as_os_str().is_empty() {
-            return self.vad_model.clone();
-        }
-        self.model
-            .parent()
-            .unwrap_or(Path::new("."))
-            .join("FunASR-fsmn-vad")
-    }
-    fn punc_path(&self) -> PathBuf {
-        if !self.punc_model.as_os_str().is_empty() {
-            return self.punc_model.clone();
-        }
-        self.model
-            .parent()
-            .unwrap_or(Path::new("."))
-            .join("FunASR-ct-punc")
-    }
-    async fn validate(&self) -> Result<()> {
-        if self.provider != "funasr_paraformer"
-            || !(1..=16).contains(&self.threads)
-            || !matches!(self.language.as_str(), "zh" | "auto" | "en")
-            || self.model_sha256.len() != 64
-            || !(200..=2000).contains(&self.sentence_pause_ms)
-            || !(2000..=120000).contains(&self.max_sentence_ms)
-            || self.sentence_pause_ms >= self.max_sentence_ms
-        {
-            bail!("本地语音配置无效：仅支持 FunASR")
-        }
-        if !self.runner.is_file()
-            || !self.model.join("config.yaml").is_file()
-            || !self.model.join("tokens.json").is_file()
-        {
-            bail!("FunASR 本地引擎或模型文件未安装")
-        }
-        if [self.vad_path(), self.punc_path()]
-            .iter()
-            .any(|p| !p.join("config.yaml").is_file() || !p.join("model.pt").is_file())
-        {
-            bail!("FunASR FSMN-VAD 或 CT-Transformer 模型未安装")
-        }
-        let path = self.model.join("model.pt");
-        let expected = self.model_sha256.clone();
-        tokio::task::spawn_blocking(move || -> Result<()> {
-            use std::io::Read;
-            let mut file = std::fs::File::open(path).context("本地语音模型未安装")?;
-            let mut digest = Sha256::new();
-            let mut buffer = [0u8; 65536];
-            loop {
-                let n = file.read(&mut buffer)?;
-                if n == 0 {
-                    break;
-                }
-                digest.update(&buffer[..n]);
-            }
-            if format!("{:x}", digest.finalize()) != expected {
-                bail!("本地语音模型校验失败")
-            }
-            Ok(())
-        })
-        .await??;
-        Ok(())
-    }
-}
 #[derive(Clone, Serialize)]
 pub struct View {
     pub enabled: bool,
@@ -224,26 +52,20 @@ pub struct SpeechSession {
 
 #[derive(Clone)]
 pub struct SpeechArchive {
-    path: std::path::PathBuf,
+    journal: super::journal::ProbeJournal,
     run_id: String,
     connection_id: String,
 }
 impl SpeechArchive {
-    pub fn new(path: std::path::PathBuf, run_id: String, connection_id: String) -> Self {
-        Self { path, run_id, connection_id }
+    pub fn new(journal: super::journal::ProbeJournal, run_id: String, connection_id: String) -> Self {
+        Self { journal, run_id, connection_id }
     }
     fn write(&self, text: &str, start: i64, end: i64) -> Result<()> {
-        let mut db = rusqlite::Connection::open(&self.path).context("打开语音转写日志失败")?;
-        db.busy_timeout(Duration::from_secs(5))?;
-        let tx = db.transaction()?;
-        for sentence in sentences(text) {
-            tx.execute("INSERT INTO speech_transcripts(run_id,connection_id,start_ms,end_ms,text) VALUES(?1,?2,?3,?4,?5)",
-                rusqlite::params![self.run_id, self.connection_id, start, end, sentence])?;
-        }
-        tx.commit().context("保存语音转写失败")?;
-        Ok(())
+        let sentences: Vec<_> = sentences(text).collect();
+        self.journal.append_transcripts(&self.run_id, &self.connection_id, &sentences, start, end)
     }
 }
+
 impl Default for SpeechSession {
     fn default() -> Self {
         Self {
@@ -455,27 +277,6 @@ async fn run_stream(
     Ok(reason.into())
 }
 
-async fn classify_frames(vad: &mut FunAsrWorker, pcm: &[u8], finish: bool) -> Result<Vec<bool>> {
-    use std::fmt::Write;
-    let mut hex = String::with_capacity(pcm.len() * 2);
-    for byte in pcm {
-        write!(&mut hex, "{byte:02x}").unwrap();
-    }
-    let request = serde_json::to_vec(&serde_json::json!({"pcm_hex":hex,"finish":finish}))?;
-    vad.input.write_all(&request).await?;
-    vad.input.write_all(b"\n").await?;
-    vad.input.flush().await?;
-    let response = tokio::time::timeout(Duration::from_secs(30), vad.response())
-        .await
-        .context("语音活动检测超时")??;
-    response["speech"]
-        .as_array()
-        .context("语音活动检测结果无效")?
-        .iter()
-        .map(|value| value.as_bool().context("语音活动检测判断格式无效"))
-        .collect()
-}
-
 async fn capture_sentences(
     audio: &mut tokio::process::ChildStdout,
     vad: &mut Option<FunAsrWorker>,
@@ -575,151 +376,11 @@ fn push_line(recent: &mut VecDeque<String>, text: &str) {
         }
     }
 }
-async fn recognize(config: &Config, pcm: &[u8]) -> Result<Vec<String>> {
-    let temp = tempfile::tempdir().context("无法创建临时音频目录")?;
-    let input = temp.path().join("audio.wav");
-    let mut wav = tokio::fs::File::create(&input).await?;
-    let size = pcm.len() as u32;
-    let mut header = Vec::new();
-    header.extend(b"RIFF");
-    header.extend((36 + size).to_le_bytes());
-    header.extend(b"WAVEfmt ");
-    header.extend(16u32.to_le_bytes());
-    header.extend(1u16.to_le_bytes());
-    header.extend(1u16.to_le_bytes());
-    header.extend(16000u32.to_le_bytes());
-    header.extend(32000u32.to_le_bytes());
-    header.extend(2u16.to_le_bytes());
-    header.extend(16u16.to_le_bytes());
-    header.extend(b"data");
-    header.extend(size.to_le_bytes());
-    wav.write_all(&header).await?;
-    wav.write_all(pcm).await?;
-    drop(wav);
-    funasr_recognize(config, &input).await
-}
-
-// One resident model per process; the existing inference semaphore serializes rooms.
-static FUNASR: OnceLock<tokio::sync::Mutex<Option<(String, FunAsrWorker)>>> = OnceLock::new();
-struct FunAsrWorker {
-    child: tokio::process::Child,
-    input: tokio::process::ChildStdin,
-    output: BufReader<tokio::process::ChildStdout>,
-}
-impl Drop for FunAsrWorker {
-    fn drop(&mut self) {
-        crate::child_process::drop_proxy_child(&mut self.child);
-    }
-}
-impl FunAsrWorker {
-    async fn response(&mut self) -> Result<serde_json::Value> {
-        let mut line = Vec::new();
-        // Bound stdout even if the interpreter or dependency returns malformed data.
-        (&mut self.output)
-            .take(1024 * 1024)
-            .read_until(b'\n', &mut line)
-            .await?;
-        if line.last() != Some(&b'\n') {
-            bail!("语音引擎返回数据不完整")
-        }
-        let value: serde_json::Value = serde_json::from_slice(&line)?;
-        if value.get("error").is_some() {
-            bail!("语音引擎失败: {}", value["error"])
-        }
-        Ok(value)
-    }
-    async fn spawn(config: &Config) -> Result<Self> {
-        Self::spawn_mode(config, false).await
-    }
-    async fn spawn_mode(config: &Config, vad: bool) -> Result<Self> {
-        let mut command = Command::new(&config.executable);
-        command
-            .arg("-u")
-            .arg(&config.runner)
-            .arg("--model")
-            .arg(&config.model)
-            .arg("--threads")
-            .arg(config.threads.to_string())
-            .env("PYTHONUTF8", "1")
-            .env("HF_HUB_OFFLINE", "1")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .kill_on_drop(true);
-        if vad {
-            command.arg("--vad");
-        }
-        if !vad {
-            command.arg("--punc-model").arg(config.punc_path());
-            if !config.hotwords_file.as_os_str().is_empty() {
-                command.arg("--hotwords-file").arg(&config.hotwords_file);
-            }
-        }
-        if config.use_gpu {
-            command.arg("--gpu");
-        }
-        #[cfg(windows)]
-        command.creation_flags(0x08000000);
-        let mut child = command.spawn().context("无法启动本地语音引擎")?;
-        let input = child.stdin.take().context("FunASR stdin missing")?;
-        let output = BufReader::new(child.stdout.take().context("FunASR stdout missing")?);
-        let mut worker = Self {
-            child,
-            input,
-            output,
-        };
-        let ready = tokio::time::timeout(Duration::from_secs(180), worker.response())
-            .await
-            .context("语音引擎加载模型超时")??;
-        if ready["ready"] != true {
-            bail!("语音引擎启动失败")
-        }
-        Ok(worker)
-    }
-}
-async fn funasr_recognize(config: &Config, wav: &Path) -> Result<Vec<String>> {
-    let fingerprint = format!(
-        "{:?}",
-        (
-            &config.executable,
-            &config.runner,
-            &config.model,
-            &config.model_sha256,
-            &config.punc_model,
-            &config.hotwords_file,
-            &config.speaker_model,
-            &config.active_speaker_reference,
-            config.use_gpu,
-            config.threads
-        )
-    );
-    let mut cached = FUNASR
-        .get_or_init(|| tokio::sync::Mutex::new(None))
-        .lock()
-        .await;
-    // Own the worker across awaits: cancellation kills it rather than caching a stale reply.
-    let mut worker = match cached.take() {
-        Some((key, worker)) if key == fingerprint => worker,
-        _ => FunAsrWorker::spawn(config).await?,
-    };
-    let request = serde_json::to_vec(&serde_json::json!({"wav": wav}))?;
-    worker.input.write_all(&request).await?;
-    worker.input.write_all(b"\n").await?;
-    worker.input.flush().await?;
-    let value = tokio::time::timeout(Duration::from_secs(90), worker.response())
-        .await
-        .context("本地语音识别超时")??;
-    let text = value["text"]
-        .as_str()
-        .context("语音结果格式无效")?
-        .to_owned();
-    *cached = Some((fingerprint, worker));
-    Ok(vec![text])
-}
-
 #[cfg(test)]
 mod tests {
+    use super::worker::{FUNASR, funasr_recognize};
     use super::*;
+    use std::path::{Path, PathBuf};
     #[test]
     fn speaker_filter_only_applies_to_configured_room() {
         let mut config = Config::default();
@@ -817,8 +478,11 @@ for line in sys.stdin:
             funasr_recognize(&config, Path::new("one")).await.unwrap(),
             ["1"]
         );
+        let mut another_room = config.clone();
+        another_room.active_speaker_reference = PathBuf::from("different-room-reference.json");
+        another_room.speaker_model = PathBuf::from("different-unused-speaker-model");
         assert_eq!(
-            funasr_recognize(&config, Path::new("two")).await.unwrap(),
+            funasr_recognize(&another_room, Path::new("two")).await.unwrap(),
             ["2"]
         );
         assert!(funasr_recognize(&config, Path::new("fail")).await.is_err());
@@ -853,7 +517,7 @@ for line in sys.stdin:
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("journal.sqlite3");
         let journal = super::super::journal::ProbeJournal::open(&path).unwrap();
-        let archive = SpeechArchive::new(path.clone(), "run".into(), "room-a".into());
+        let archive = SpeechArchive::new(journal.clone(), "run".into(), "room-a".into());
         archive.write("第一句。第二句！", 100, 200).unwrap();
         drop(journal);
         let db = rusqlite::Connection::open(path).unwrap();

@@ -3384,7 +3384,7 @@ checksum = "47d9d19d1d6efa0109d2f65ff4c85cddd50bd572e5a00127ab10987290bcefae"
 
 [[package]]
 name = "live-archive-core"
-version = "0.5.14"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -3416,7 +3416,7 @@ dependencies = [
 
 [[package]]
 name = "live-archive-gui"
-version = "0.5.14"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "chrono",

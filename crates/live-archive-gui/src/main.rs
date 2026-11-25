@@ -1,3 +1,4 @@
+//! DEPRECATED: Legacy GPUI desktop shell superseded by `crates/live-archive-tauri` since v0.5.0.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod moderation_client;

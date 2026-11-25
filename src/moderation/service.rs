@@ -362,10 +362,10 @@ pub async fn run_probe_with_options(
     };
     let server_stop = server.stop().await;
     let sidecar_stop = sidecar.stop().await;
-    if let Ok(mut bridge) = server.bridge.lock() {
-        if let Err(error) = bridge.maintain_journal(true) {
-            eprintln!("live-archive moderation: journal maintenance failed: {error}");
-        }
+    if let Err(error) =
+        ProbeBridge::maintain_journal_blocking(server.bridge.clone(), true).await
+    {
+        eprintln!("live-archive moderation: journal maintenance failed: {error}");
     }
     let summary = server
         .bridge

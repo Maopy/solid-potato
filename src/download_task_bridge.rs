@@ -124,6 +124,7 @@ impl DownloadTaskBridge {
                 error: None,
             });
         }
+        crate::moderation::dashboard::notify_update();
         Some(snapshot)
     }
 
@@ -137,12 +138,16 @@ impl DownloadTaskBridge {
             .entry(snapshot.id.clone())
             .or_insert_with(|| broadcast::channel(32).0);
         let _ = sender.send(snapshot);
+        crate::moderation::dashboard::notify_update();
     }
     pub async fn bind(self) -> Result<SocketAddr> {
         let listener = TcpListener::bind("127.0.0.1:0").await?;
         let address = listener.local_addr()?;
         tokio::spawn(async move {
-            while let Ok((stream, _)) = listener.accept().await {
+            while let Ok((stream, peer)) = listener.accept().await {
+                if !peer.ip().is_loopback() {
+                    continue;
+                }
                 let bridge = self.clone();
                 tokio::spawn(async move {
                     let _ = bridge.serve(stream).await;
@@ -159,13 +164,13 @@ impl DownloadTaskBridge {
                 if let Some((_, value)) =
                     url::form_urlencoded::parse(query.as_bytes()).find(|(key, _)| key == "task_id")
                 {
-                    *captured.lock().unwrap() = value.into_owned();
+                    *captured.lock().unwrap_or_else(|e| e.into_inner()) = value.into_owned();
                 }
             }
             Ok(response)
         })
         .await?;
-        let task_id = task_id.lock().unwrap().clone();
+        let task_id = task_id.lock().unwrap_or_else(|e| e.into_inner()).clone();
         if task_id.is_empty() {
             return Ok(());
         }

@@ -26,13 +26,23 @@ fn stop_controller(handle: &tauri::AppHandle, controller: &Arc<Controller>) {
         let _ = window.set_title("直播助手 · 正在收尾…");
         let _ = window.eval("document.body.innerHTML='<p style=\"font:16px system-ui;padding:3rem;color:#e6e1cf;background:#0b0e14\">正在结束录制并恢复代理，请稍候…</p>'");
     }
-    if let Some(stop) = controller.stop.lock().unwrap().take() {
+    if let Some(stop) = controller
+        .stop
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .take()
+    {
         let _ = stop.send(());
     }
     let controller = controller.clone();
     let handle = handle.clone();
     thread::spawn(move || {
-        if let Some(thread) = controller.thread.lock().unwrap().take() {
+        if let Some(thread) = controller
+            .thread
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
+        {
             let _ = thread.join();
         }
         controller.stopped.store(true, Ordering::SeqCst);
@@ -89,6 +99,10 @@ fn open_external(url: &str) {
 }
 
 fn main() {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--version")) {
+        println!("live-archive-tauri {}", env!("CARGO_PKG_VERSION"));
+        return;
+    }
     if std::env::args_os()
         .skip(1)
         .take(2)
@@ -118,7 +132,7 @@ fn main() {
             .title("直播助手 · 中控台").inner_size(1280.0, 800.0).min_inner_size(640.0, 480.0)
             .on_page_load(move |_window, payload| {
                 if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished) {
-                    if let Some(loaded) = loaded.lock().unwrap().take() {
+                    if let Some(loaded) = loaded.lock().unwrap_or_else(|e| e.into_inner()).take() {
                         let _ = loaded.send(());
                     }
                 }
@@ -156,7 +170,10 @@ fn main() {
                 }
             }
         });
-        *setup_controller.thread.lock().unwrap() = Some(thread);
+        *setup_controller
+            .thread
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some(thread);
         Ok(())
     }).on_window_event({
         let controller = controller.clone();

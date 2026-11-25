@@ -575,7 +575,7 @@ fn invalid_value_template_pools_fail_preflight_and_legacy_wording_remains_availa
 }
 
 #[test]
-fn shipped_wording_fragment_has_38_valid_editable_presets() {
+fn shipped_wording_fragment_has_40_valid_editable_presets() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("config.yml");
     let fragment = fs::read_to_string(concat!(
@@ -597,7 +597,7 @@ fn shipped_wording_fragment_has_38_valid_editable_presets() {
             .map(|t| t.templates.len())
             .sum::<usize>()
             + variation.unknown_templates.as_ref().unwrap().len(),
-        38
+        40
     );
     Engine::new(config.rules_config()).unwrap();
 }

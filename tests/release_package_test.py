@@ -14,6 +14,16 @@ spec.loader.exec_module(package)
 
 
 class ReleaseConfigInheritance(unittest.TestCase):
+    def test_windows_desktop_uses_tauri_build_output_and_checks_version(self):
+        repo = Path('fixture')
+        assets = package.release_assets(repo, '0.5.17', 'windows-x64')
+        self.assertEqual(assets['启动场控.exe'], repo / 'crates/live-archive-tauri/target/release/live-archive-tauri.exe')
+        with patch.object(package.subprocess, 'check_output', return_value='live-archive-tauri 0.5.16\n'):
+            with self.assertRaisesRegex(RuntimeError, 'Binary version mismatch'):
+                package.verify_binary_version(assets['启动场控.exe'], '0.5.17')
+        with patch.object(package.subprocess, 'check_output', return_value='live-archive-tauri 0.5.17\n'):
+            package.verify_binary_version(assets['启动场控.exe'], '0.5.17')
+
     def test_local_asr_is_inherited_without_overriding_explicit_config(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

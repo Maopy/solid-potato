@@ -53,6 +53,13 @@ pub struct Room {
     pub id: String,
     pub bridge: Arc<Mutex<ProbeBridge>>,
 }
+impl Room {
+    fn lock_bridge(&self) -> Result<std::sync::MutexGuard<'_, ProbeBridge>> {
+        self.bridge
+            .lock()
+            .map_err(|_| anyhow::anyhow!("bridge unavailable"))
+    }
+}
 struct State {
     templates: Vec<Template>,
     rooms: BTreeMap<String, Arc<Room>>,
@@ -79,6 +86,11 @@ impl UserscriptHub {
             stopping: false,
         })))
     }
+    fn lock_state(&self) -> Result<std::sync::MutexGuard<'_, State>> {
+        self.0
+            .lock()
+            .map_err(|_| anyhow::anyhow!("userscript state unavailable"))
+    }
     pub fn add_template(
         &self,
         id: &str,
@@ -86,7 +98,7 @@ impl UserscriptHub {
         options: ProbeOptions,
         budget: Arc<Mutex<AccountBudget>>,
     ) -> Result<()> {
-        let mut s = self.0.lock().unwrap();
+        let mut s = self.lock_state()?;
         // A browser profile has one logged-in Douyin account. Explicitly reject ambiguous templates.
         if !s.templates.is_empty() {
             bail!("userscript mode currently requires exactly one Douyin template/account");
@@ -100,10 +112,7 @@ impl UserscriptHub {
         Ok(())
     }
     pub fn set_template_config_path(&self, path: PathBuf) -> Result<()> {
-        let mut state = self
-            .0
-            .lock()
-            .map_err(|_| anyhow::anyhow!("userscript state unavailable"))?;
+        let mut state = self.lock_state()?;
         state
             .templates
             .first_mut()
@@ -114,7 +123,7 @@ impl UserscriptHub {
     pub fn bootstrap(&self, page: &str) -> Result<Value> {
         let scope = ProbeScope::douyin(url::Url::parse(page)?)?;
         let key = scope.room_key.clone();
-        let mut s = self.0.lock().unwrap();
+        let mut s = self.lock_state()?;
         if s.stopping {
             bail!("userscript service stopping");
         }
@@ -169,42 +178,48 @@ impl UserscriptHub {
         }
         let room = s.rooms[&key].clone();
         drop(s);
-        let mut b = room.bridge.lock().unwrap();
+        let mut b = room.lock_bridge()?;
         let relay = b.relay_token.clone();
         b.bootstrap_config(&relay)
     }
     pub fn room(&self, page: &str) -> Result<Arc<Room>> {
         let scope = ProbeScope::douyin(url::Url::parse(page)?)?;
-        let s = self.0.lock().unwrap();
+        let s = self.lock_state()?;
         s.rooms
             .get(&scope.room_key)
             .cloned()
             .context("room not paired")
     }
     pub fn rows(&self) -> Vec<Value> {
-        let s = self.0.lock().unwrap();
-        s.rooms.values().map(|r| { let b = r.bridge.lock().unwrap(); json!({"id":r.id,"label":b.anchor_name().unwrap_or("等待主播昵称"),"anchor_name":b.anchor_name(),"url":b.scope.room_url,"platform":"douyin","transport":"userscript","control":b.control_status()}) }).collect()
+        let Ok(s) = self.0.lock() else {
+            return Vec::new();
+        };
+        s.rooms
+            .values()
+            .filter_map(|r| {
+                let b = r.bridge.lock().ok()?;
+                Some(json!({
+                    "id": r.id,
+                    "label": b.anchor_name().unwrap_or("等待主播昵称"),
+                    "anchor_name": b.anchor_name(),
+                    "url": b.scope.room_url,
+                    "platform": "douyin",
+                    "transport": "userscript",
+                    "control": b.control_status()
+                }))
+            })
+            .collect()
     }
     pub fn action(&self, id: &str, enabled: Option<bool>) -> Result<Value> {
-        let room = self
-            .0
-            .lock()
-            .unwrap()
-            .rooms
-            .values()
-            .find(|r| r.id == id)
-            .cloned()
-            .context("unknown room")?;
-        let mut b = room.bridge.lock().unwrap();
+        let room = self.dashboard_room(id)?;
+        let mut b = room.lock_bridge()?;
         match enabled {
             Some(v) => b.set_moderation_enabled(v),
             None => b.request_recording(),
         }
     }
     fn dashboard_room(&self, id: &str) -> Result<Arc<Room>> {
-        self.0
-            .lock()
-            .unwrap()
+        self.lock_state()?
             .rooms
             .values()
             .find(|r| r.id == id)
@@ -212,15 +227,10 @@ impl UserscriptHub {
             .context("unknown room")
     }
     pub fn timeline(&self, id: &str) -> Result<Value> {
-        Ok(self.dashboard_room(id)?.bridge.lock().unwrap().timeline())
+        Ok(self.dashboard_room(id)?.lock_bridge()?.timeline())
     }
     pub fn room_settings(&self, id: &str) -> Result<Value> {
-        Ok(self
-            .dashboard_room(id)?
-            .bridge
-            .lock()
-            .unwrap()
-            .room_settings())
+        Ok(self.dashboard_room(id)?.lock_bridge()?.room_settings())
     }
     pub fn patch_room_rules(
         &self,
@@ -231,14 +241,9 @@ impl UserscriptHub {
     ) -> Result<Value> {
         let target = self.dashboard_room(id)?;
         let result = target
-            .bridge
-            .lock()
-            .unwrap()
+            .lock_bridge()?
             .patch_room_rules(room, patch, revision)?;
-        let mut state = self
-            .0
-            .lock()
-            .map_err(|_| anyhow::anyhow!("userscript state unavailable"))?;
+        let mut state = self.lock_state()?;
         if let Some(template) = state.templates.first_mut() {
             if let Some(path) = &template.config_path {
                 template.options.room_profiles =
@@ -249,23 +254,17 @@ impl UserscriptHub {
     }
     pub fn request_replies(&self, id: &str, entry: &str) -> Result<Value> {
         self.dashboard_room(id)?
-            .bridge
-            .lock()
-            .unwrap()
+            .lock_bridge()?
             .request_replies(entry)
     }
     pub fn send_message(&self, id: &str, text: &str) -> Result<Value> {
         self.dashboard_room(id)?
-            .bridge
-            .lock()
-            .unwrap()
+            .lock_bridge()?
             .dashboard_send(None, text)
     }
     pub fn speech_action(&self, id: &str, enabled: bool) -> Result<Value> {
         self.dashboard_room(id)?
-            .bridge
-            .lock()
-            .unwrap()
+            .lock_bridge()?
             .request_speech(enabled)
     }
     pub fn dispatch(
@@ -276,7 +275,7 @@ impl UserscriptHub {
         mut body: Value,
     ) -> Result<Value> {
         let room = self.room(page)?;
-        let mut b = room.bridge.lock().unwrap();
+        let mut b = room.lock_bridge()?;
         match endpoint {
             "control" | "speech" => bind_page_url(&mut body["scope"], page),
             "hello" | "likes/claim" | "likes/tick" | "poll" | "results" | "delivery"
@@ -308,30 +307,32 @@ impl UserscriptHub {
     }
     pub fn authorize_recording(&self, page: &str, bearer: &str, mut scope: Value) -> Result<()> {
         let room = self.room(page)?;
-        let mut b = room.bridge.lock().unwrap();
+        let mut b = room.lock_bridge()?;
         bind_page_url(&mut scope, page);
         b.authorize_scope(bearer, serde_json::from_value::<Poll>(scope)?)
     }
     pub async fn stop(&self) -> Result<()> {
         let rooms = {
-            let mut s = self.0.lock().unwrap();
+            let mut s = self.lock_state()?;
             s.stopping = true;
             s.rooms.values().cloned().collect::<Vec<_>>()
         };
         for r in &rooms {
-            r.bridge.lock().unwrap().begin_drain();
+            if let Ok(mut b) = r.lock_bridge() {
+                b.begin_drain();
+            }
         }
         // Requests remain available for final ACKs during drain (dispatch uses the existing room).
         let until = tokio::time::Instant::now() + Duration::from_secs(3);
         while tokio::time::Instant::now() < until
             && rooms
                 .iter()
-                .any(|r| !r.bridge.lock().unwrap().drain_finished())
+                .any(|r| r.lock_bridge().is_ok_and(|mut b| !b.drain_finished()))
         {
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
         for r in &rooms {
-            r.bridge.lock().unwrap().maintain_journal(true)?;
+            ProbeBridge::maintain_journal_blocking(r.bridge.clone(), true).await?;
         }
         Ok(())
     }

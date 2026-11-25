@@ -105,10 +105,40 @@ pub(crate) struct Request {
     pub path: String,
     pub bearer: String,
     pub origin: String,
+    pub content_type: Option<String>,
     pub body: Vec<u8>,
 }
 
+pub(crate) struct ReadLimits {
+    pub max_header_bytes: usize,
+    pub max_body_bytes: usize,
+    pub require_json_post: bool,
+    pub require_post_content_length: bool,
+    pub require_http_1_1: bool,
+}
+
+impl Default for ReadLimits {
+    fn default() -> Self {
+        Self {
+            max_header_bytes: 8192,
+            max_body_bytes: MAX_BODY,
+            require_json_post: true,
+            require_post_content_length: true,
+            require_http_1_1: true,
+        }
+    }
+}
+
 pub(crate) async fn read_request(socket: &mut TcpStream, address: SocketAddr) -> Result<Request> {
+    read_request_with(socket, address, ReadLimits::default(), |_| None).await
+}
+
+pub(crate) async fn read_request_with(
+    socket: &mut TcpStream,
+    address: SocketAddr,
+    limits: ReadLimits,
+    body_limit_for_path: impl Fn(&str) -> Option<usize>,
+) -> Result<Request> {
     let mut bytes = Vec::new();
     let (header_end, length, headers, path, method) = loop {
         let mut chunk = [0u8; 4096];
@@ -117,16 +147,17 @@ pub(crate) async fn read_request(socket: &mut TcpStream, address: SocketAddr) ->
             bail!("incomplete request");
         }
         bytes.extend_from_slice(&chunk[..count]);
-        if bytes.len() > MAX_BODY + 8192 {
+        let max_total = limits.max_body_bytes.max(MAX_BODY) + limits.max_header_bytes;
+        if bytes.len() > max_total {
             bail!("request too large");
         }
         let Some(end) = bytes.windows(4).position(|w| w == b"\r\n\r\n") else {
-            if bytes.len() > 8192 {
+            if bytes.len() > limits.max_header_bytes {
                 bail!("headers too large");
             }
             continue;
         };
-        if end > 8192 {
+        if end > limits.max_header_bytes {
             bail!("headers too large");
         }
         let text = std::str::from_utf8(&bytes[..end])?;
@@ -136,8 +167,11 @@ pub(crate) async fn read_request(socket: &mut TcpStream, address: SocketAddr) ->
             .unwrap_or_default()
             .split_whitespace()
             .collect();
-        if request.len() != 3 || !matches!(request[0], "POST" | "GET") || request[2] != "HTTP/1.1" {
-            bail!("only POST HTTP/1.1 accepted");
+        if request.len() != 3
+            || !matches!(request[0], "POST" | "GET")
+            || (limits.require_http_1_1 && request[2] != "HTTP/1.1")
+        {
+            bail!("only POST/GET HTTP/1.1 accepted");
         }
         let path = request[1].to_string();
         let mut headers = HashMap::new();
@@ -153,7 +187,8 @@ pub(crate) async fn read_request(socket: &mut TcpStream, address: SocketAddr) ->
         {
             bail!("invalid host or framing");
         }
-        if request[0] == "POST"
+        if limits.require_json_post
+            && request[0] == "POST"
             && headers.get("content-type").map(|s| s.split(';').next())
                 != Some(Some("application/json"))
         {
@@ -164,15 +199,22 @@ pub(crate) async fn read_request(socket: &mut TcpStream, address: SocketAddr) ->
             .map(String::as_str)
             .unwrap_or("0")
             .parse()?;
-        if request[0] == "POST" && !headers.contains_key("content-length") {
+        if limits.require_post_content_length
+            && request[0] == "POST"
+            && !headers.contains_key("content-length")
+        {
             bail!("length required");
         }
-        if length > MAX_BODY {
+        let max_body = body_limit_for_path(&path).unwrap_or(limits.max_body_bytes);
+        if length > max_body {
             bail!("body too large");
         }
         break (end, length, headers, path, request[0].to_string());
     };
-    let target = header_end + 4 + length;
+    let target = header_end
+        .checked_add(4)
+        .and_then(|n| n.checked_add(length))
+        .context("invalid request size")?;
     while bytes.len() < target {
         let remaining = target - bytes.len();
         let mut chunk = [0u8; 4096];
@@ -194,6 +236,7 @@ pub(crate) async fn read_request(socket: &mut TcpStream, address: SocketAddr) ->
             .unwrap_or_default()
             .to_owned(),
         origin: headers.get("origin").cloned().unwrap_or_default(),
+        content_type: headers.get("content-type").cloned(),
         body: bytes[header_end + 4..].to_vec(),
     })
 }
@@ -205,7 +248,7 @@ pub(crate) async fn respond(
     body: &[u8],
 ) -> Result<()> {
     let headers = format!(
-        "HTTP/1.1 {status} Bridge\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {status} Bridge\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n",
         body.len()
     );
     socket.write_all(headers.as_bytes()).await?;

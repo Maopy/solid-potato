@@ -163,7 +163,7 @@ const douyinDecoder = (() => {
       // Current native comments omit Common.create_time; their event_time is
       // ChatMessage field 15 (seconds, verified against captured frame times).
       // Retain the same age check and never infer freshness from receipt alone.
-      emit("chat.received", common, native, user(sub(body, 2)), { content: text(body, 3, 512) }, number(body, 15));
+      emit("chat.received", common, native, user(sub(body, 2)), { content: text(body, 3, Infinity) }, number(body, 15));
     } else if (method === "WebcastMemberMessage") {
       // action=1 is the entry candidate; other member/admin changes aren't welcomes.
       if (!recipient || number(body, 10) !== 1n) { stats.unsupported++; return; }

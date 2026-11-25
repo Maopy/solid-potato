@@ -83,6 +83,7 @@ impl Timeline {
         .then(|| (entry.id.clone(), entry.text.clone(), entry.at_ms));
         entries.push_back(entry);
         drop(entries);
+        super::dashboard::notify_update();
         if let Some((id, text, at)) = job {
             super::decision::submit(self.clone(), id, text, at);
         }
@@ -97,6 +98,7 @@ impl Timeline {
     pub(crate) fn rate(&self, id: &str, rating: super::decision::Rating) {
         if let Some(entry) = self.0.lock().unwrap().iter_mut().find(|e| e.id == id) {
             entry.rating = Some(rating);
+            super::dashboard::notify_update();
         }
     }
 
@@ -111,6 +113,7 @@ impl Timeline {
     pub(crate) fn set_reply(&self, id: &str, advice: super::replies::Advice) {
         if let Some(entry) = self.0.lock().unwrap().iter_mut().find(|e| e.id == id) {
             entry.reply = Some(advice);
+            super::dashboard::notify_update();
         }
     }
     pub(crate) fn reply_context(&self, id: &str) -> anyhow::Result<serde_json::Value> {
@@ -169,7 +172,6 @@ impl Timeline {
         let text: String = text
             .chars()
             .filter(|c| !c.is_control())
-            .take(2400)
             .collect();
         if text.trim().is_empty() {
             return;
@@ -246,7 +248,7 @@ impl Timeline {
             at_ms: at,
             end_ms: at,
             time_basis: if native { "message" } else { "received" }.into(),
-            text: text.chars().take(512).collect(),
+            text: text.to_owned(),
             nickname: event
                 .nickname
                 .clone()

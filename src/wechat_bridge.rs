@@ -41,7 +41,10 @@ impl ChannelsBridge {
         let state = Arc::new(Mutex::new(BridgeState::default()));
         let accept_state = Arc::clone(&state);
         tokio::spawn(async move {
-            while let Ok((stream, _)) = listener.accept().await {
+            while let Ok((stream, peer)) = listener.accept().await {
+                if !peer.ip().is_loopback() {
+                    continue;
+                }
                 let state = Arc::clone(&accept_state);
                 tokio::spawn(async move {
                     let _ = serve(stream, state).await;

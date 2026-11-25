@@ -1,9 +1,9 @@
 [package]
 name = "live-archive-gui"
-version = "0.5.14"
+version = "0.6.0"
 edition = "2024"
 license = "MIT"
-description = "GPUI desktop shell for Live Archive"
+description = "[DEPRECATED] Legacy GPUI desktop shell for Live Archive (superseded by live-archive-tauri)"
 
 [dependencies]
 gpui = "0.2.2"

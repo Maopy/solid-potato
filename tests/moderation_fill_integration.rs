@@ -202,3 +202,39 @@ fn unknown_attempt_and_lost_receipt_do_not_block_later_commands_or_retry_the_old
         assert_eq!(fill.status()["blocked"], false);
     }
 }
+
+#[test]
+fn journal_failure_warns_without_stopping_connection_and_recovers() {
+    let dir = tempfile::tempdir().unwrap();
+    let database = dir.path().join("probe.sqlite3");
+    let mut bridge = ProbeBridge::new(
+        ProbeScope::douyin(ROOM.parse().unwrap()).unwrap(),
+        ProbeJournal::open(&database).unwrap(),
+    );
+    bridge.enable_fill_preview(Some("test".into())).unwrap();
+    let session = pair(&mut bridge);
+    let token = session["token"].as_str().unwrap();
+    let db = rusqlite::Connection::open(&database).unwrap();
+    db.execute_batch("CREATE TRIGGER fail_fill BEFORE INSERT ON fill_audits BEGIN SELECT RAISE(FAIL, 'simulated storage failure'); END;").unwrap();
+    let response = bridge.poll(token, poll(&session)).unwrap();
+    assert_eq!(response["commands"][0]["command"], "fill_input");
+    assert!(
+        bridge.control_status()["storage_warning"]
+            .as_str()
+            .unwrap()
+            .contains("部分记录可能丢失")
+    );
+    let diagnostic = std::fs::read_to_string(dir.path().join("database-errors.jsonl")).unwrap();
+    let record: Value = serde_json::from_str(diagnostic.lines().next().unwrap()).unwrap();
+    assert_eq!(record["operation"], "append_fill_audits");
+    assert!(record["sqlite_extended_code"].is_number());
+    assert!(!diagnostic.contains("simulated storage failure"));
+    db.execute_batch("DROP TRIGGER fail_fill;").unwrap();
+    bridge.fill_result(token, report(&session)).unwrap();
+    bridge.poll(token, poll(&session)).unwrap();
+    let count: i64 = db
+        .query_row("SELECT COUNT(*) FROM fill_audits", [], |r| r.get(0))
+        .unwrap();
+    assert!(count > 0);
+    assert!(bridge.control_status()["storage_warning"].is_string());
+}

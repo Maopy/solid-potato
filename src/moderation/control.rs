@@ -366,11 +366,7 @@ impl Controller {
             eprintln!("live-archive moderation: task {id} drain incomplete");
         }
         t.server.stop().await?;
-        t.server
-            .bridge
-            .lock()
-            .map_err(|_| anyhow::anyhow!("task bridge poisoned"))?
-            .maintain_journal(true)?;
+        ProbeBridge::maintain_journal_blocking(t.server.bridge.clone(), true).await?;
         Ok(())
     }
     pub async fn stop(&mut self) -> Result<()> {
@@ -393,7 +389,7 @@ impl Controller {
             && self
                 .tasks
                 .values()
-                .any(|t| !t.server.bridge.lock().unwrap().drain_finished())
+                .any(|t| t.server.bridge.lock().is_ok_and(|mut b| !b.drain_finished()))
         {
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
@@ -401,10 +397,10 @@ impl Controller {
             if let Err(e) = t.server.stop().await {
                 errors.push(e.to_string());
             }
-            if let Ok(mut b) = t.server.bridge.lock() {
-                if let Err(e) = b.maintain_journal(true) {
-                    errors.push(e.to_string());
-                }
+            if let Err(e) =
+                ProbeBridge::maintain_journal_blocking(t.server.bridge.clone(), true).await
+            {
+                errors.push(e.to_string());
             }
         }
         if !errors.is_empty() {

@@ -29,6 +29,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            crates/live-archive-tauri -> crates/live-archive-tauri/target
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -44,14 +49,13 @@ jobs:
       - run: cargo test -p live-archive-core --locked 2>&1 | tee cargo-test.log
       - run: python -X utf8 tests/release_package_test.py
       - run: python -X utf8 tests/release_artifacts_test.py
+      - run: python -X utf8 tests/release_bump_version_test.py
       - run: python -X utf8 tests/windows_asyncio_test.py
       - run: python -X utf8 tests/funasr_worker_test.py
       - run: node --test tests/*.test.cjs
       - run: cargo build -p live-archive-core --release --locked
       - name: Build Windows desktop app
         if: matrix.target == 'windows-x64'
-        env:
-          CARGO_TARGET_DIR: ${{ github.workspace }}/target
         run: cargo build --manifest-path crates/live-archive-tauri/Cargo.toml --release --locked
       - run: python -X utf8 release/package.py --target '${{ matrix.target }}'
       - uses: actions/upload-artifact@v4
@@ -103,6 +107,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          NOTES_FILE="docs/releases/moderation-release-${GITHUB_REF_NAME#v}.md"
+          if [ ! -f "$NOTES_FILE" ]; then NOTES_FILE="docs/moderation-release-${GITHUB_REF_NAME#v}.md"; fi
           gh release create "$GITHUB_REF_NAME" release-assets/* --verify-tag --draft \
-            --title "$GITHUB_REF_NAME" --notes-file "docs/moderation-release-${GITHUB_REF_NAME#v}.md"
+            --title "$GITHUB_REF_NAME" --notes-file "$NOTES_FILE"
           gh release edit "$GITHUB_REF_NAME" --draft=false --latest

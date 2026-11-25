@@ -416,10 +416,25 @@ impl LoopbackCaptureServer {
         let address = listener.local_addr()?;
         let (shutdown, mut stopping) = watch::channel(false);
         tokio::spawn(async move {
+            let limit = Arc::new(tokio::sync::Semaphore::new(32));
             loop {
                 tokio::select! {
                     changed = stopping.changed() => { if changed.is_err() || *stopping.borrow() { break; } }
-                    accepted = listener.accept() => match accepted { Ok((socket, peer)) => { let ingestor = Arc::clone(&ingestor); tokio::spawn(async move { let _ = handle(socket, peer, ingestor).await; }); }, Err(_) => break }
+                    accepted = listener.accept() => match accepted {
+                        Ok((socket, peer)) => {
+                            let Ok(permit) = limit.clone().try_acquire_owned() else { continue; };
+                            let ingestor = Arc::clone(&ingestor);
+                            tokio::spawn(async move {
+                                let _permit = permit;
+                                let _ = tokio::time::timeout(
+                                    std::time::Duration::from_secs(10),
+                                    handle(socket, peer, ingestor),
+                                )
+                                .await;
+                            });
+                        }
+                        Err(_) => break,
+                    }
                 }
             }
         });
@@ -458,8 +473,13 @@ async fn handle(
                 .context("capture headers are not UTF-8")?;
             let length = header
                 .lines()
-                .find_map(|line| line.strip_prefix("Content-Length: "))
-                .and_then(|value| value.trim().parse::<usize>().ok())
+                .find_map(|line| {
+                    let (k, v) = line.split_once(':')?;
+                    k.trim()
+                        .eq_ignore_ascii_case("content-length")
+                        .then(|| v.trim().parse::<usize>().ok())
+                        .flatten()
+                })
                 .unwrap_or(0);
             if bytes.len() >= header_end + 4 + length {
                 break;
@@ -470,8 +490,10 @@ async fn handle(
     let (head, body) = request
         .split_once("\r\n\r\n")
         .context("malformed capture request")?;
-    let frontend_origin = head.lines().find_map(|line| line.strip_prefix("Origin: "))
-        == Some("https://channels.weixin.qq.com");
+    let frontend_origin = head.lines().find_map(|line| {
+        let (k, v) = line.split_once(':')?;
+        k.trim().eq_ignore_ascii_case("origin").then(|| v.trim())
+    }) == Some("https://channels.weixin.qq.com");
     let mut lines = head.lines();
     let request_line = lines.next().unwrap_or_default();
     let request_target = request_line.split_whitespace().nth(1).unwrap_or_default();
@@ -512,7 +534,13 @@ async fn handle(
         return Ok(());
     }
     let header_token = lines
-        .find_map(|line| line.strip_prefix("Authorization: Bearer "))
+        .find_map(|line| {
+            let (k, v) = line.split_once(':')?;
+            k.trim()
+                .eq_ignore_ascii_case("authorization")
+                .then(|| v.trim().strip_prefix("Bearer "))
+                .flatten()
+        })
         .unwrap_or_default();
     let token = if header_token.is_empty() {
         request_line

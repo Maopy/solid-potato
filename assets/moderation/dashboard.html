@@ -5,89 +5,168 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>直播助手 · 中控台</title>
 <style>
-:root{font:14px/1.5 system-ui,-apple-system,"Microsoft YaHei",sans-serif;color:#23302e;background:#f4f6f5;--line:#e2e8e5;--green:#13765c}
-*{box-sizing:border-box}body{margin:0}button,input,a,select{font:inherit}button,a,input,select{outline-offset:3px}
-button{cursor:pointer;border:1px solid var(--line);border-radius:8px;background:white;color:inherit;padding:7px 11px}
-button:hover{background:#edf6f1}button:disabled{opacity:.5;cursor:default}button.on{background:var(--green);border-color:var(--green);color:white}
-a{color:var(--green)}input,select{border:1px solid var(--line);border-radius:7px;background:white;padding:7px;color:inherit;min-width:0}
-header{height:44px;background:white;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 28px}
-h1{font-size:18px;margin:0}header small{margin-left:14px;color:#7b8983}nav{display:flex;gap:8px}nav button{border:0}nav button.active{background:#eaf4ef;color:var(--green)}
+:root{
+  color-scheme:dark;
+  font:14px/1.5 system-ui,-apple-system,"Microsoft YaHei",sans-serif;
+  --bg:#0b0e14;
+  --surface:#111720;
+  --surface-control:#18212c;
+  --surface-hover:#283442;
+  --surface-subtle:#17202a;
+  --surface-input:#0d141c;
+  --surface-speech:#1c2935;
+  --surface-tag:#29313b;
+  --line:#293544;
+  --line-reply:#344354;
+  --text:#e6e1cf;
+  --muted:#8a9aa9;
+  --muted-strong:#9baab8;
+  --accent:#73d0ff;
+  --accent-bg:#245b7a;
+  --accent-soft:#20374a;
+  --accent-text:#a7dfff;
+  --accent-label:#a6cce2;
+  --info:#73d0ff;
+  --warning:#ffcc66;
+  --error:#f07178;
+  color:var(--text);
+  background:var(--bg);
+}
+*{box-sizing:border-box}
+body{margin:0}
+body [hidden]{display:none!important}
+button,input,a,select{font:inherit;outline-offset:3px}
+a{color:var(--accent)}
+button,input,select{border:1px solid var(--line);background:var(--surface-control);color:var(--text)}
+button{cursor:pointer;border-radius:8px;padding:7px 11px}
+button:hover{background:var(--surface-hover)}
+button:disabled{opacity:.5;cursor:default}
+button.on,.return-live{background:var(--accent-bg);border-color:var(--accent-bg);color:#fff}
+input,select{border-radius:7px;padding:7px;min-width:0}
+input[type=checkbox]{accent-color:var(--accent)}
+
+header{height:44px;background:var(--surface);border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 28px}
+h1{font-size:18px;margin:0;display:flex;align-items:center;gap:10px}
+header small{margin-left:4px;color:var(--muted)}
+.conn-badge{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:500;padding:2px 8px;border-radius:999px;background:var(--surface-tag);color:var(--muted-strong)}
+.conn-badge::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.conn-badge.live{background:#18362a;color:#69d6a2}
+.conn-badge.poll{background:var(--surface-tag);color:var(--muted-strong)}
+.conn-badge.offline{background:#45252b;color:var(--error)}
+nav{display:flex;gap:8px}
+nav button{border:0}
+nav button.active,.layout-switch button.active{background:var(--accent-soft);color:var(--accent-text)}
+
 #rooms-view{height:calc(100dvh - 44px);display:flex;flex-direction:column;padding:0 16px 10px;gap:8px}
 .workspace-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:7px}
-.workspace-bar strong{font-size:15px}.workspace-bar small{margin-left:12px;color:#819088}.layout-switch{display:flex;padding:3px;background:#e8eeea;border-radius:9px;gap:2px}
-.layout-switch button{border:0;background:transparent;padding:3px 12px;color:#74817b}.layout-switch button.active{color:var(--green);background:white;box-shadow:0 1px 4px #183d2420}
-#panels{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;flex:1;min-height:0}#panels.dual{grid-template-columns:repeat(2,minmax(0,1fr))}
-.room-panel{background:white;border:1px solid var(--line);border-radius:12px;overflow:hidden;min-height:0;min-width:0;display:flex;flex-direction:column}
-.room-head{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:8px;row-gap:2px;padding:7px 12px;border-bottom:1px solid var(--line)}.room-head>.muted{grid-column:1 / -1;grid-row:2}.room-heading{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:0}
-.room-identity{display:flex;align-items:center;gap:6px;min-width:0}.slot-number{background:#eaf3ed;color:#498067;border-radius:7px;padding:2px 7px;font-size:11px}
-.room-select{font-size:15px;font-weight:600;border:1px solid transparent;padding:2px 16px 2px 2px;max-width:100%;text-overflow:ellipsis;color:#243d30}
-.room-select:hover{border-color:var(--line);background:#f7faf8}.platform-tag{font-size:10px;padding:2px 5px;background:#f2f5f3;color:#708578;border-radius:5px;white-space:nowrap}
-.muted{color:#74817b;font-size:12px}.actions{display:flex;grid-column:2;grid-row:1;gap:5px;flex-wrap:wrap;margin-top:0;align-items:center}.actions button{font-size:11px;padding:4px 7px}.actions a{font-size:11px;margin-left:3px}
-#notice{margin:0;color:#ad4c28;font-size:13px;padding:0 24px}#notice:empty{display:none}
+.workspace-bar strong{font-size:15px}
+.workspace-bar small{margin-left:12px;color:var(--muted)}
+.layout-switch{display:flex;padding:3px;background:var(--surface-subtle);border-radius:9px;gap:2px}
+.layout-switch button{border:0;background:transparent;padding:3px 12px;color:var(--muted-strong)}
+.layout-switch button.active{box-shadow:0 1px 4px #183d2420}
+
+#panels{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;flex:1;min-height:0}
+#panels.dual{grid-template-columns:repeat(2,minmax(0,1fr))}
+.room-panel{background:var(--surface);border:1px solid var(--line);border-radius:12px;overflow:hidden;min-height:0;min-width:0;display:flex;flex-direction:column}
+.room-head{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:8px;row-gap:2px;padding:7px 12px;border-bottom:1px solid var(--line)}
+.room-head>.muted{grid-column:1 / -1;grid-row:2}
+.room-heading{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:0}
+.room-identity{display:flex;align-items:center;gap:6px;min-width:0}
+.slot-number{background:var(--surface-tag);color:var(--accent);border-radius:7px;padding:2px 7px;font-size:11px}
+.room-select{font-size:15px;font-weight:600;border:1px solid transparent;padding:2px 16px 2px 2px;max-width:100%;text-overflow:ellipsis;color:var(--text)}
+.room-select:hover{border-color:var(--line);background:var(--surface-hover)}
+.platform-tag{font-size:10px;padding:2px 5px;background:var(--surface-tag);color:var(--muted-strong);border-radius:5px;white-space:nowrap}
+.muted{color:var(--muted);font-size:12px}
+.actions{display:flex;grid-column:2;grid-row:1;gap:5px;flex-wrap:wrap;margin-top:0;align-items:center}
+.actions button{font-size:11px;padding:4px 7px}
+.actions a{font-size:11px;margin-left:3px}
+#notice{margin:0;color:var(--error);font-size:13px;padding:0 24px}
+#notice:empty{display:none}
+.state-warning{color:var(--warning)}
+.state-error{color:var(--error)}
+
 .toolbar{padding:6px 12px;display:flex;flex-wrap:wrap;align-items:center;gap:8px;border-bottom:1px solid var(--line)}
-.search{width:150px;flex:1;min-width:100px;background:#fafcfb;padding:5px 7px;font-size:12px}.filters{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.filters label{display:flex;align-items:center;gap:4px;font-size:12px}.filters button{font-size:12px;border:0;padding:4px 6px;color:#647a6b}
-input[type=checkbox]{accent-color:var(--green)}.live-label{color:var(--green);font-size:11px;white-space:nowrap}.range{display:flex;align-items:center;gap:8px;padding:0 20px 12px;flex-wrap:wrap}.range label{font-size:12px}.range input{max-width:200px}.range button{font-size:12px}
-.timeline{overflow:auto;flex:1;min-height:150px;overflow-anchor:none;scroll-behavior:auto}.moment{display:grid;grid-template-columns:70px minmax(0,1fr);padding:4px 12px;align-items:start}
-.moment time{font-size:11px;font-variant-numeric:tabular-nums;color:#93a198;padding-top:6px}.moment time small{display:block;font-size:10px}.events{min-width:0}
+.search{width:150px;flex:1;min-width:100px;background:var(--surface-input);padding:5px 7px;font-size:12px}
+.filters{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.filters label{display:flex;align-items:center;gap:4px;font-size:12px}
+.filters button{font-size:12px;border:0;padding:4px 6px;color:var(--muted-strong)}
+.live-label{color:var(--accent);font-size:11px;white-space:nowrap}
+.range{display:flex;align-items:center;gap:8px;padding:0 20px 12px;flex-wrap:wrap}
+.range label,.range button{font-size:12px}
+.range input{max-width:200px}
+
+.timeline{overflow:auto;flex:1;min-height:150px;overflow-anchor:none;scroll-behavior:auto}
+.moment{display:grid;grid-template-columns:70px minmax(0,1fr);padding:4px 12px;align-items:start}
+.moment time{font-size:11px;font-variant-numeric:tabular-nums;color:var(--muted);padding-top:6px}
+.moment time small{display:block;font-size:10px}
+.events{min-width:0}
 .entry{display:block;border:1px solid transparent;text-align:left;padding:5px 10px;margin:0 0 2px;width:100%;overflow-wrap:anywhere;border-radius:7px;white-space:pre-wrap}
-.entry.speech{background:#f0f7f2;color:#294f3b;padding:7px 11px}.entry.chat{background:transparent;padding:3px 10px;color:#3b4d42}.entry.chat:hover{background:#f7faf8}
-.entry.selected,.entry.related{border-color:#69a58a;background:#e9f5ee}.entry strong{font-size:12px;color:#738779;margin-right:9px;font-weight:500}.entry .speaker-label{color:#649078;display:inline-flex;align-items:center;gap:4px;white-space:nowrap}.speech-icon{width:16px;height:16px;flex-shrink:0}
-.attention-score{display:inline-block;float:right;margin:1px 0 0 8px;padding:0 5px;border-radius:4px;background:#edf3ef;color:#557563;font-size:11px;line-height:18px;font-variant-numeric:tabular-nums}.attention-score.high{background:#dcefe3;color:#13765c;font-weight:600}.attention-score.muted{background:#f4f5f4;color:#929c96}
-.entry.chat{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:start;gap:6px}.message-content{border:0;padding:0;background:transparent;text-align:left;min-width:0;overflow-wrap:anywhere;border-radius:0}.message-content:hover{background:transparent}.reply-trigger{border:0;background:transparent;color:var(--green);font-size:11px;padding:1px 3px;white-space:nowrap}.entry.chat .attention-score{float:none;margin:1px 0 0}.reply-box{grid-column:1/-1;border-top:1px solid #e1ebe5;margin-top:2px;padding-top:7px;font-size:12px;cursor:auto}.reply-context{font-size:11px;color:#87958c;margin-bottom:5px}.reply-option{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 8px;padding:6px 8px;margin:4px 0;border-radius:6px;background:#f0f6f2}.reply-option b{font-size:11px;color:#58846c;font-weight:500}.reply-option p{grid-column:1;margin:0;overflow-wrap:anywhere}.reply-copy{grid-column:2;grid-row:1/3;align-self:center;padding:2px 6px;font-size:11px}.panel-footer[hidden]{display:none}
-.reply-ai{display:inline-flex;align-items:center;justify-content:center;width:25px;height:23px;padding:1px;color:var(--green);border-radius:5px}.reply-ai svg{width:20px;height:20px}.reply-ai:hover,.reply-ai[aria-expanded="true"]{background:#e1efe7}
-.note{color:#8a938e;font-size:12px;padding:4px 10px}.empty{text-align:center;padding:65px 20px;color:#89958f}.empty strong{display:block;font-size:16px;color:#53695d;margin-bottom:8px}
-details summary{cursor:pointer;color:var(--green);font-size:12px;padding:4px 10px}
-.panel-footer{display:flex;justify-content:space-between;align-items:center;padding:5px 12px;border-top:1px solid var(--line);gap:10px;font-size:11px;color:#819088;min-height:32px;flex-wrap:wrap}
-.return-live{background:var(--green);color:white;border:0;font-size:12px}.workspace-foot{font-size:11px;color:#8a978e;text-align:center}
-#downloads-view{padding:28px;max-width:1000px;margin:auto}#downloads-view h2{font-size:22px}.task,#userscript-setup{padding:18px;background:white;border:1px solid var(--line);border-radius:10px;margin:12px 0}.task button{margin:10px 8px 0 0}.task-title{overflow-wrap:anywhere}
-body [hidden]{display:none!important}
+.entry.speech{background:var(--surface-speech);color:var(--text);padding:7px 11px}
+.entry.chat{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:6px;background:transparent;padding:3px 10px;color:var(--text)}
+.entry.chat:hover{background:var(--surface-subtle)}
+.entry.selected,.entry.related{border-color:var(--accent);background:#203748}
+.entry strong{font-size:12px;color:var(--accent-label);margin-right:9px;font-weight:500}
+.entry .speaker-label{color:var(--accent-label);display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.speech-icon{width:16px;height:16px;flex-shrink:0}
+.message-content{border:0;padding:0;background:transparent;text-align:left;min-width:0;overflow-wrap:anywhere;border-radius:0;line-height:23px}
+.message-content:hover{background:transparent}
+.reply-trigger{border:0;background:transparent;color:var(--accent);font-size:11px;padding:1px 3px;white-space:nowrap}
+.attention-score{display:inline-block;float:right;margin:1px 0 0 8px;padding:0 5px;border-radius:4px;background:#20394b;color:var(--accent-text);font-size:11px;line-height:18px;font-variant-numeric:tabular-nums}
+.attention-score.high{background:#20394b;color:var(--accent-text);font-weight:600}
+.attention-score.muted{background:#26313a;color:var(--muted-strong)}
+.attention-score.warning{background:#493a20;color:var(--warning)}
+.attention-score.error{background:#45252b;color:var(--error)}
+.entry.chat .attention-score{float:none;margin:0;align-self:center;line-height:20px}
+.reply-ai{display:inline-flex;align-items:center;justify-content:center;width:25px;height:23px;padding:1px;color:var(--accent);border-radius:5px;align-self:center}
+.reply-ai svg{width:20px;height:20px}
+.reply-ai:hover,.reply-ai[aria-expanded="true"]{background:#233e50}
+.reply-box{grid-column:1/-1;border-top:1px solid var(--line-reply);margin-top:2px;padding-top:7px;font-size:12px;cursor:auto}
+.reply-context{font-size:11px;color:#87958c;margin-bottom:5px}
+.reply-option{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 8px;padding:6px 8px;margin:4px 0;border-radius:6px;background:var(--surface-speech)}
+.reply-option b{font-size:11px;color:var(--accent-label);font-weight:500}
+.reply-option p{grid-column:1;margin:0;overflow-wrap:anywhere}
+.reply-copy{grid-column:2;grid-row:1/3;align-self:center;padding:2px 6px;font-size:11px}
+.fan-badge{display:inline-flex;vertical-align:middle;align-items:center;justify-content:center;min-width:25px;height:19px;padding:0 5px 2px;margin-right:5px;clip-path:polygon(50% 0,100% 16%,100% 70%,86% 86%,50% 100%,14% 86%,0 70%,0 16%);background:linear-gradient(145deg,#ffd985,#e98a37);color:#40270f;font-size:10px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums;white-space:nowrap}
+
+.note{color:var(--muted);font-size:12px;padding:4px 10px}
+.empty{text-align:center;padding:65px 20px;color:var(--muted)}
+.empty strong{display:block;font-size:16px;color:var(--text);margin-bottom:8px}
+details summary{cursor:pointer;color:var(--accent);font-size:12px;padding:4px 10px}
+.panel-footer{display:flex;justify-content:space-between;align-items:center;padding:5px 12px;border-top:1px solid var(--line);gap:10px;font-size:11px;color:var(--muted);min-height:32px;flex-wrap:wrap}
+.panel-footer[hidden]{display:none}
+.panel-footer input[aria-label="发送文字"]{flex:1 1 12em;min-width:0}
+.return-live{border:0;font-size:12px}
+.workspace-foot{font-size:11px;color:var(--muted);text-align:center}
+
+#downloads-view{padding:28px;max-width:1000px;margin:auto}
+#downloads-view h2{font-size:22px}
+.task,#userscript-setup{padding:18px;background:var(--surface);border:1px solid var(--line);border-radius:10px;margin:12px 0}
+.task button{margin:10px 8px 0 0}
+.task-title{overflow-wrap:anywhere}
+
+.rule-dialog{width:min(600px,94vw);max-height:85vh;overflow:auto;border:1px solid var(--line);border-radius:12px;background:var(--surface-subtle);color:var(--text);padding:20px}
+.rule-dialog::backdrop{background:#0009}
+.rule-dialog h2{margin:0 0 12px;font-size:17px}
+.rule-dialog h3{font-size:15px;margin:18px 0 8px}
+.rule-dialog label{display:flex;align-items:center;gap:8px;margin:10px 0}
+.rule-dialog .rule-text{display:grid;gap:4px}
+.rule-dialog .rule-text input,.rule-dialog .rule-text textarea,.rule-dialog select{width:100%}
+.rule-dialog textarea{font:inherit;background:var(--surface-input);color:var(--text);border:1px solid var(--line);border-radius:7px;padding:7px;min-height:70px;resize:vertical}
+.rule-dialog .rule-buttons{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
+.rule-dialog .rule-error{color:var(--error);min-height:1.5em}
+.keyword-row{border:1px solid var(--line);border-radius:8px;padding:8px;margin:8px 0}
+
 @media(min-width:1200px){#panels:not(.dual){max-width:1040px;width:100%;align-self:center}}
 @media(max-width:850px){header{padding:0 16px}header small{display:none}#rooms-view{padding:0 12px 12px;gap:10px}.workspace-bar{padding-top:7px}.workspace-bar small{display:none}#panels{gap:10px}.room-head{padding:7px 10px;grid-template-columns:minmax(0,1fr)}.room-head>.muted{grid-row:auto}.actions{grid-column:1;grid-row:auto}.room-select{font-size:15px}.toolbar{padding:6px 10px}.moment{grid-template-columns:56px minmax(0,1fr);padding:4px 10px}.filters{gap:7px}.panel-footer{padding:5px 10px}.platform-tag{display:none}}
 @media(max-width:620px){#panels.dual{grid-template-columns:minmax(0,1fr);grid-template-rows:repeat(2,minmax(0,1fr))}.dual .room-head{padding:8px 10px}.dual .room-heading{margin-bottom:0}.dual .actions{margin-top:2px;gap:5px}.dual .actions button{padding:4px 7px}.dual .toolbar{padding:6px 10px;gap:5px}.dual .search{padding:4px 7px;width:100%;flex:auto}.dual .timeline{min-height:60px}.dual .panel-footer{padding:5px 10px;min-height:32px}.workspace-foot{display:none}.workspace-bar strong{font-size:13px}.layout-switch button{padding:5px 9px}}
-/* Dark surfaces shared with the desktop control room. */
-:root{color-scheme:dark;color:#e0ebe6;background:#111916;--line:#30443a;--green:#69d6a2}
-button,input,select{background:#1a2821;color:#e0ebe6}button:hover{background:#263e31}button.on{background:#24865b;border-color:#24865b;color:#fff}
-header,.room-panel,.task,#userscript-setup{background:#18231e}header small,.workspace-bar small,.muted,.note,.workspace-foot{color:#91a79a}
-nav button.active{background:#284b39;color:#91e4b8}.layout-switch{background:#202f27}.layout-switch button{color:#9fb2a7}.layout-switch button.active{background:#365b45;color:#b5efcb}
-.slot-number{background:#263f31;color:#a4d9b5}.room-select{color:#e0ebe6}.room-select:hover{background:#263b2f}.platform-tag{background:#27382e;color:#aac9b7}
-.search{background:#131f19}.filters button{color:#a4b9ac}.moment time{color:#859a8c}
-.entry.speech{background:#203e2e;color:#d3ebdb}.entry.chat{color:#d4e1d8}.entry.chat:hover{background:#203128}
-.entry.selected,.entry.related{border-color:#65be8a;background:#294b37}.entry strong,.entry .speaker-label{color:#96bba4}
-.attention-score{background:#2a4033;color:#b9d8c4}.attention-score.high{background:#2d5d42;color:#a8efc0}.attention-score.muted{background:#2b3530;color:#aab8ad}
-.reply-box{border-color:#344b3d}.reply-option{background:#24382b}.reply-option b{color:#a7d9b7}.reply-ai:hover,.reply-ai[aria-expanded="true"]{background:#345a40}
-.empty{color:#96aa9c}.empty strong{color:#d1e2d6}.panel-footer{border-color:var(--line);color:#91a99a}.return-live{background:#24865b;color:white}#notice{color:#ffb18a}
-/* Ayu Dark-inspired palette, shared with the desktop client. */
-:root{color:#e6e1cf;background:#0b0e14;--line:#293544;--green:#ffb454}
-button,input,select{background:#18212c;color:#e6e1cf}button:hover{background:#283442}button.on{background:#805923;border-color:#805923;color:#fff}
-header,.room-panel,.task,#userscript-setup{background:#111720}header small,.workspace-bar small,.muted,.note,.workspace-foot{color:#8a9aa9}
-nav button.active{background:#30333a;color:#ffcc66}.layout-switch{background:#17202a}.layout-switch button{color:#9baab8}.layout-switch button.active{background:#3d4148;color:#ffcc66}
-.slot-number{background:#29313b;color:#e6b450}.room-select{color:#e6e1cf}.room-select:hover{background:#283442}.platform-tag{background:#29313b;color:#9baab8}
-.search{background:#0d141c}.filters button{color:#9baab8}.moment time{color:#8a9aa9}
-.entry.speech{background:#1c2935;color:#e6e1cf}.entry.chat{color:#e6e1cf}.entry.chat:hover{background:#17202a}
-.entry.selected,.entry.related{border-color:#e6b450;background:#30333a}.entry strong,.entry .speaker-label{color:#ffb454}
-.attention-score{background:#29313b;color:#d2d6dc}.attention-score.high{background:#4a3a25;color:#ffcc66}.attention-score.muted{background:#26313a;color:#9baab8}
-.reply-box{border-color:#344354}.reply-option{background:#1c2935}.reply-option b{color:#ffcc66}.reply-ai:hover,.reply-ai[aria-expanded="true"]{background:#3d4148}
-.empty{color:#8a9aa9}.empty strong{color:#e6e1cf}.panel-footer{border-color:var(--line);color:#8a9aa9}.return-live{background:#805923;color:white}#notice{color:#ffad8e}
-/* Blue denotes ordinary information; amber and red are reserved for warnings and errors. */
-:root{--green:#73d0ff;--info:#73d0ff;--warning:#ffcc66;--error:#f07178}
-nav button.active,.layout-switch button.active{background:#20374a;color:#a7dfff}
-button.on,.return-live{background:#245b7a;border-color:#245b7a;color:#fff}
-.slot-number{color:#73d0ff}.entry.selected,.entry.related{border-color:#73d0ff;background:#203748}
-.entry strong,.entry .speaker-label,.reply-option b{color:#a6cce2}
-.attention-score,.attention-score.high{background:#20394b;color:#a7dfff}.reply-ai:hover,.reply-ai[aria-expanded="true"]{background:#233e50}
-.attention-score.warning{background:#493a20;color:#ffcc66}.attention-score.error{background:#45252b;color:#f07178}
-.state-warning{color:var(--warning)}.state-error,#notice{color:var(--error)}
-.fan-badge{display:inline-flex;vertical-align:middle;align-items:center;justify-content:center;min-width:25px;height:19px;padding:0 5px 2px;margin-right:5px;clip-path:polygon(50% 0,100% 16%,100% 70%,86% 86%,50% 100%,14% 86%,0 70%,0 16%);background:linear-gradient(145deg,#ffd985,#e98a37);color:#40270f;font-size:10px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums;white-space:nowrap}.entry.chat{align-items:center}.entry.chat .message-content{line-height:23px}.entry.chat .attention-score{margin:0;align-self:center;line-height:20px}.entry.chat .reply-ai{align-self:center}
-.rule-dialog{width:min(600px,94vw);max-height:85vh;overflow:auto;border:1px solid var(--line);border-radius:12px;background:#17202a;color:#e6e1cf;padding:20px}.rule-dialog::backdrop{background:#0009}.rule-dialog h2{margin:0 0 12px;font-size:17px}.rule-dialog h3{font-size:15px;margin:18px 0 8px}.rule-dialog label{display:flex;align-items:center;gap:8px;margin:10px 0}.rule-dialog .rule-text{display:grid;gap:4px}.rule-dialog .rule-text input,.rule-dialog .rule-text textarea,.rule-dialog select{width:100%}.rule-dialog textarea{font:inherit;background:#0d141c;color:#e6e1cf;border:1px solid var(--line);border-radius:7px;padding:7px;min-height:70px;resize:vertical}.rule-dialog .rule-buttons{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}.rule-dialog .rule-error{color:#f07178;min-height:1.5em}.keyword-row{border:1px solid var(--line);border-radius:8px;padding:8px;margin:8px 0}
 </style>
 </head>
 <body>
-<header><h1>直播助手 <small>中控台 / 实时内容</small></h1><nav><button id="tab-rooms" class="active">直播间</button><button id="tab-downloads">下载任务</button><button id="deepseek-settings">AI 设置</button></nav></header>
+<header><h1>直播助手 <small>中控台 / 实时内容</small><span id="conn-badge" class="conn-badge poll" role="status" title="中控数据同步模式">连接中</span></h1><nav><button id="tab-rooms" class="active">直播间</button><button id="tab-downloads">下载任务</button><button id="deepseek-settings">AI 设置</button></nav></header>
 <p id="notice" role="status"></p>
 <div id="rooms-view">
   <div class="workspace-bar"><div><strong id="workspace-status">直播间</strong><small>每个窗口可独立切换直播间</small></div><div class="layout-switch" role="group" aria-label="直播间显示数量"><button id="layout-single">单直播间</button><button id="layout-double" class="active">双直播间</button></div></div>
   <div id="panels"></div>
-  <div class="workspace-foot">语音按说完时间排列，可能有播放延迟 · 每个直播间保留最近 30 分钟</div>
 </div>
 <div id="downloads-view" hidden><section id="userscript-setup" hidden><strong>抖音通过用户脚本接入</strong><p>安装 Tampermonkey 后安装脚本，再打开抖音直播间并刷新页面。</p><a id="userscript-install" target="_blank" rel="noreferrer">安装 / 更新抖音场控脚本</a><p class="muted">视频号请在微信中进入要使用的直播间。</p></section><h2>下载任务</h2><div id="downloads"></div><p id="exit-hint" class="muted">结束使用时，在启动终端按 Ctrl-C，等待视频收尾和代理恢复后退出。</p></div>
 <script>
@@ -95,7 +174,7 @@ button.on,.return-live{background:#245b7a;border-color:#245b7a;color:#fff}
 const $ = id => document.getElementById(id);
 const RETENTION_MS = 30 * 60 * 1000;
 // Chat becomes stale more quickly than speech, which can arrive after transcription.
-const suggestionMaxAge = entry => entry.kind === 'chat' ? 15000 : 30000;
+const suggestionMaxAge = entry => entry.kind === 'chat' ? 30000 : 60000;
 const token = location.hash.slice(1), views = new Map(), panels = new Map();
 if (new URLSearchParams(location.search).get('desktop') === '1') $('exit-hint').textContent = '结束使用时关闭窗口，等待视频收尾和代理恢复。';
 let state = {rooms: [], downloads: []}, slots = [null, null], layoutMode = 'double', busy = false, tab = 'rooms';
@@ -124,22 +203,40 @@ function el(tag, text, cls) {
 }
 async function openDeepSeekSettings() {
   const dialog = el('dialog', undefined, 'rule-dialog');
-  const title = el('h2', 'DeepSeek 设置');
+  const title = el('h2', 'DeepSeek / AI 回复设置');
   const status = el('p', '正在读取设置…', 'muted');
   const label = el('label', 'API Key', 'rule-text');
   const key = el('input'); key.type = 'password'; key.autocomplete = 'off'; key.placeholder = '输入新密钥'; key.maxLength = 512; label.append(key);
   const hint = el('p', '密钥保存在本机系统凭据管理器中，保存后不会显示原文。', 'muted');
+  const modelLabel = el('label', '模型名称', 'rule-text');
+  const modelInput = el('input'); modelInput.maxLength = 128; modelInput.placeholder = 'deepseek-flash'; modelLabel.append(modelInput);
+  const urlLabel = el('label', '接口地址（HTTPS）', 'rule-text');
+  const urlInput = el('input'); urlInput.maxLength = 512; urlInput.placeholder = 'https://api.deepseek.com/chat/completions'; urlLabel.append(urlInput);
+  const promptLabel = el('label', '系统提示词', 'rule-text');
+  const promptInput = el('textarea'); promptInput.maxLength = 2000; promptLabel.append(promptInput);
   const error = el('p', '', 'rule-error');
   const buttons = el('div', undefined, 'rule-buttons');
-  const remove = el('button', '删除密钥'), close = el('button', '关闭'), save = el('button', '保存密钥');
-  buttons.append(remove, close, save); dialog.append(title, status, label, hint, error, buttons); document.body.append(dialog);
+  const remove = el('button', '删除密钥'), reset = el('button', '恢复默认'), close = el('button', '关闭'), saveSettings = el('button', '保存模型设置'), save = el('button', '保存密钥');
+  buttons.append(remove, reset, close, saveSettings, save);
+  dialog.append(title, status, label, hint, modelLabel, urlLabel, promptLabel, error, buttons);
+  document.body.append(dialog);
   dialog.addEventListener('close', () => { key.value = ''; dialog.remove(); });
   close.onclick = () => dialog.close();
-  const showStatus = configured => { status.textContent = configured ? '已配置密钥，可输入新密钥替换。' : '尚未配置密钥。'; remove.disabled = !configured; };
-  save.onclick = async () => { save.disabled = true; error.textContent = ''; try { const result = await api('deepseek-key', {action:'save',key:key.value}); key.value = ''; showStatus(result.configured); } catch (e) { error.textContent = e.message; } finally { save.disabled = false; } };
-  remove.onclick = async () => { remove.disabled = true; error.textContent = ''; try { const result = await api('deepseek-key', {action:'delete'}); key.value = ''; showStatus(result.configured); } catch (e) { error.textContent = e.message; remove.disabled = false; } };
+  let defaults = { model: '', base_url: '', system_prompt: '' };
+  const showStatus = data => {
+    status.textContent = data.configured ? '已配置密钥，可输入新密钥替换。' : '尚未配置密钥。';
+    remove.disabled = !data.configured;
+    if (data.model) modelInput.value = data.model;
+    if (data.base_url) urlInput.value = data.base_url;
+    if (data.system_prompt) promptInput.value = data.system_prompt;
+    if (data.default_model) defaults = { model: data.default_model, base_url: data.default_base_url, system_prompt: data.default_prompt };
+  };
+  save.onclick = async () => { save.disabled = true; error.textContent = ''; try { const result = await api('deepseek-key', {action:'save',key:key.value}); key.value = ''; showStatus(result); } catch (e) { error.textContent = e.message; } finally { save.disabled = false; } };
+  saveSettings.onclick = async () => { saveSettings.disabled = true; error.textContent = ''; try { const result = await api('deepseek-key', {action:'save_settings',model:modelInput.value,base_url:urlInput.value,system_prompt:promptInput.value}); showStatus(result); status.textContent += ' 模型设置已保存。'; } catch (e) { error.textContent = e.message; } finally { saveSettings.disabled = false; } };
+  reset.onclick = async () => { reset.disabled = true; error.textContent = ''; try { const result = await api('deepseek-key', {action:'save_settings',model:'',base_url:'',system_prompt:''}); showStatus(result); status.textContent += ' 已恢复默认模型设置。'; } catch (e) { error.textContent = e.message; } finally { reset.disabled = false; } };
+  remove.onclick = async () => { remove.disabled = true; error.textContent = ''; try { const result = await api('deepseek-key', {action:'delete'}); key.value = ''; showStatus(result); } catch (e) { error.textContent = e.message; remove.disabled = false; } };
   dialog.showModal();
-  try { showStatus((await api('deepseek-key')).configured); } catch (e) { status.textContent = ''; error.textContent = e.message; }
+  try { showStatus(await api('deepseek-key')); } catch (e) { status.textContent = ''; error.textContent = e.message; }
 }
 $('deepseek-settings').onclick = () => { void openDeepSeekSettings(); };
 function fanBadge(level) {
@@ -149,6 +246,11 @@ function fanBadge(level) {
   return badge;
 }
 function displayTime(entry) { return entry.kind === 'speech' ? entry.end_ms : entry.at_ms; }
+function formatTokenUsage(usage) {
+  const input = usage?.prompt_tokens, output = usage?.completion_tokens;
+  const total = Number.isSafeInteger(usage?.total_tokens) && usage.total_tokens >= 0 ? usage.total_tokens : (Number.isSafeInteger(input) && input >= 0 && Number.isSafeInteger(output) && output >= 0 ? input + output : null);
+  return total === null ? '本次 token 用量未返回' : `本次 ${total} tokens` + (Number.isSafeInteger(input) && input >= 0 && Number.isSafeInteger(output) && output >= 0 ? `（输入 ${input}，输出 ${output}）` : '');
+}
 function clock(ms) { return new Date(ms).toLocaleTimeString('zh-CN', {hour12:false}); }
 function action(label, fn, disabled = false, on = false) {
   const button = el('button', label, on ? 'on' : '');
@@ -240,15 +342,16 @@ function createPanel(id) {
   const source = el('select'); source.setAttribute('aria-label','建议来源');
   for (const [value,label] of [['both','主播和公屏'],['speech','仅主播'],['chat','仅公屏']]) { const option = el('option',label); option.value=value; source.append(option); }
   const suggestion = el('span', '开启后自动挑选近期内容，生成建议供确认', 'muted');
+  const usage = el('span', '', 'muted'); usage.setAttribute('role', 'status');
   enabled.onchange = () => { view(id).deepseekEnabled = enabled.checked; view(id).deepseekNext = Date.now(); suggestion.textContent = enabled.checked ? '等待近期消息' : '已关闭自动建议'; };
   interval.onchange = () => { const n = Number(interval.value); interval.value = Number.isInteger(n) && n >= 10 && n <= 3600 ? String(n) : '60'; localStorage.setItem('deepseek_interval_seconds', interval.value); };
-  assistant.append(enabledLabel, intervalLabel, source, suggestion);
+  assistant.append(enabledLabel, intervalLabel, source, suggestion, usage);
   const footer = el('div', undefined, 'panel-footer'), back = el('button', '回到实时', 'return-live');
   const compose=el('input'); compose.type='text'; compose.placeholder='输入要发送到此直播间的文字'; compose.setAttribute('aria-label','发送文字'); compose.value=view(id).compose;
   compose.addEventListener('input',()=>{view(id).compose=compose.value;});
   const send=action('发送',async()=>{const text=compose.value;await api('send-message',{id,text});if(compose.value===text){compose.value='';view(id).compose='';} $('notice').textContent='已加入发送队列，等待直播页处理';});
   footer.append(back,compose,send); root.append(head, toolbar, range, list, assistant, footer);
-  const panel = {id, root, head, search, speech, chat, range, from, to, follow, list, footer, back, compose, enabled, interval, source, suggestion};
+  const panel = {id, root, head, search, speech, chat, range, from, to, follow, list, footer, back, compose, enabled, interval, source, suggestion, usage};
   panels.set(id, panel);
   panel.observer = new ResizeObserver(() => {
     if (list.isConnected && view(id).following) list.scrollTop = list.scrollHeight;
@@ -381,6 +484,7 @@ function drawHeader(panel) {
   const status = el('div', (c.connected_pages ? '● 已连接' : '○ 未连接') + ' · 语音：' + (c.speech_pending ? '等待直播页开启' : speechNames[speech.state] || '未开启'), 'muted');
   if (speech.error) status.append(el('span', ' · ' + speech.error, 'state-error'));
   if (c.speech_feedback) status.append(el('span', ' · ' + c.speech_feedback, 'state-warning'));
+  if (c.storage_warning) status.append(el('span', ' · ' + c.storage_warning, 'state-warning'));
   if (c.settings_error) status.append(el('span', ' · ' + c.settings_error, 'state-warning'));
   if (c.blocked) status.append(el('span', ' · 发送未确认，后续发送已暂停', 'state-warning'));
   if (c.recording_result?.message) status.append(el('span', ' · ' + c.recording_result.message));
@@ -590,20 +694,37 @@ async function loadTimeline(id) {
 async function generateDeepSeek(panel) {
   const v = view(panel.id), now = Date.now();
   if (!v.deepseekEnabled || v.deepseekPending || now < (v.deepseekNext || 0)) return;
-  const entries = v.entries.filter(e => ['speech','chat'].includes(e.kind) && (panel.source.value === 'both' || e.kind === panel.source.value) && displayTime(e) <= now && now - displayTime(e) <= suggestionMaxAge(e) && e.id !== v.deepseekLastTarget).slice(-6).map(e => ({id:e.id,kind:e.kind,text:[...e.text].slice(0,100).join('')}));
+  const candidates = v.entries.filter(e => ['speech','chat'].includes(e.kind) && (panel.source.value === 'both' || e.kind === panel.source.value) && displayTime(e) <= now && now - displayTime(e) <= suggestionMaxAge(e) && e.id !== v.deepseekLastTarget).slice(-6);
+  const entries = candidates.map((e, index) => ({id:String(index + 1),kind:e.kind,text:e.text}));
   if (!entries.length) return;
   const seconds = Math.max(10, Math.min(3600, Number(panel.interval.value) || 60));
   v.deepseekNext = now + seconds * 1000; v.deepseekPending = true; panel.suggestion.textContent = '正在生成建议…';
   try {
     const result = await api('deepseek-reply', {id:panel.id,entries});
     if (!v.deepseekEnabled || panels.get(panel.id) !== panel) return;
+    panel.usage.textContent = formatTokenUsage(result.usage);
     const target = entries.find(e => e.id === result.target_id);
-    const original = v.entries.find(e => e.id === result.target_id);
-    if (result.skipped || !target || !original || Date.now() - displayTime(original) > suggestionMaxAge(original)) { panel.suggestion.textContent = '没有合适的近期建议'; return; }
-    v.deepseekLastTarget = target.id;
+    const selected = target && candidates[entries.indexOf(target)];
+    const original = selected && v.entries.find(e => e.id === selected.id);
+    if (result.skipped || !target) { panel.suggestion.textContent = '没有合适的近期建议'; return; }
+    if (!original || Date.now() - displayTime(original) > suggestionMaxAge(original)) { panel.suggestion.textContent = '建议已过期，未发送'; return; }
+    v.deepseekLastTarget = original.id;
     panel.suggestion.replaceChildren(document.createTextNode((target.kind === 'speech' ? '主播' : '公屏') + '：' + target.text + ' → ' + result.reply + ' '));
-    const use = el('button','采用'); use.onclick = () => { if (Date.now() - displayTime(original) > suggestionMaxAge(original)) { panel.suggestion.textContent = '建议已过期'; return; } panel.compose.value = result.reply; v.compose = result.reply; panel.suggestion.textContent = '已填入输入框，请确认后发送'; };
+    const use = el('button','采用并发送'); use.onclick = async () => {
+      if (use.disabled) return;
+      if (Date.now() - displayTime(original) > suggestionMaxAge(original)) { panel.suggestion.textContent = '建议已过期，未发送'; return; }
+      use.disabled = true;
+      try {
+        await api('send-message', {id:panel.id,text:result.reply});
+        panel.suggestion.textContent = '已加入发送队列，等待直播页处理';
+      } catch (error) {
+        panel.suggestion.textContent = '发送请求未完成，请检查直播页和状态：' + error.message;
+      }
+    };
     panel.suggestion.append(use);
+    setTimeout(() => {
+      if (!use.disabled && panel.suggestion.contains(use)) panel.suggestion.textContent = '建议已过期，未发送';
+    }, Math.max(0, displayTime(original) + suggestionMaxAge(original) - Date.now() + 1));
   } catch (error) { panel.suggestion.textContent = error.message; }
   finally { v.deepseekPending = false; }
 }
@@ -638,7 +759,8 @@ async function refresh() {
         try { await openRules(room); } catch (error) { $('notice').textContent = error.message; }
       }
     }
-  } catch (error) { $('notice').textContent = error.message; }
+    setConnBadge(sseConnected ? 'live' : 'poll');
+  } catch (error) { setConnBadge('offline'); $('notice').textContent = error.message; }
 }
 for (const mode of ['single', 'double']) $('layout-' + mode).onclick = () => { layoutMode = mode; reconcilePanels(); void loadVisibleTimelines(); };
 for (const name of ['rooms', 'downloads']) $('tab-' + name).onclick = () => {
@@ -647,8 +769,55 @@ for (const name of ['rooms', 'downloads']) $('tab-' + name).onclick = () => {
   if (name === 'downloads') drawDownloads();
   else { reconcilePanels(); for (const panel of panels.values()) render(panel); void loadVisibleTimelines(); }
 };
-async function poll() { if (!busy) await refresh(); setTimeout(poll, 2000); }
+let sseConnected = false, refreshQueued = false;
+function setConnBadge(mode) {
+  const badge = $('conn-badge');
+  if (!badge) return;
+  badge.className = 'conn-badge ' + mode;
+  badge.textContent = mode === 'live' ? '实时推送' : mode === 'offline' ? '连接中断' : '轮询同步';
+}
+async function triggerRefresh() {
+  if (busy) { refreshQueued = true; return; }
+  await refresh();
+  if (refreshQueued && !busy) { refreshQueued = false; await refresh(); }
+}
+async function connectEventStream() {
+  if (!token || typeof ReadableStream === 'undefined') return;
+  while (true) {
+    try {
+      const response = await fetch('/api/events', { headers: { Authorization: 'Bearer ' + token } });
+      if (!response.ok || !response.body) throw Error('sse unavailable');
+      sseConnected = true;
+      setConnBadge('live');
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        let idx;
+        while ((idx = buffer.indexOf('\n\n')) !== -1) {
+          const chunk = buffer.slice(0, idx);
+          buffer = buffer.slice(idx + 2);
+          if (chunk.includes('data:')) void triggerRefresh();
+        }
+      }
+    } catch (_) {
+      // Fall back to regular polling and retry SSE after a short delay.
+    } finally {
+      sseConnected = false;
+      setConnBadge('poll');
+    }
+    await new Promise(resolve => setTimeout(resolve, 3000));
+  }
+}
+async function poll() {
+  if (!busy) await refresh();
+  setTimeout(poll, sseConnected ? 10000 : 2000);
+}
 void poll();
+void connectEventStream();
 </script>
 </body>
 </html>
