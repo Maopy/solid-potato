@@ -34,6 +34,11 @@ else:
     )
     .unwrap();
     std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    // The recorder resolves ffprobe beside an explicitly configured ffmpeg.
+    // Fixture media is synthetic, so provide deterministic probe output too.
+    let probe = p.join("ffprobe");
+    std::fs::write(&probe, "#!/bin/sh\nprintf '720x1280\\n'\n").unwrap();
+    std::fs::set_permissions(&probe, std::fs::Permissions::from_mode(0o755)).unwrap();
     let output = p.join("videos");
     let mut recording = RecordingRuntime::start(
         RecordingConfig {
