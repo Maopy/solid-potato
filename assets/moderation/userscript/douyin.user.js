@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         直播助手 · 抖音统一场控
 // @namespace    live-archive.local
-// @version      0.5.12
+// @version      0.6.25
 // @description  抖音直播页连接本机场控，支持场控开关、互动与录制。
 // @match        https://live.douyin.com/*
 // @match        https://www.douyin.com/*

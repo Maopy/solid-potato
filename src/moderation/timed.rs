@@ -211,30 +211,42 @@ impl TimedMessages {
     fn exclude(&mut self, reason: &'static str) {
         *self.excluded.entry(reason).or_default() += 1;
     }
-    pub fn tick(&mut self, now: u64, ready: bool) -> Option<String> {
+    pub fn config(&self) -> &TimedConfig {
+        &self.config
+    }
+    pub fn is_active_enabled(&self) -> bool {
+        self.config.enabled && self.active
+    }
+    pub fn check_and_consume_window(&mut self, now: u64, ready: bool) -> bool {
         if !self.config.enabled
             || !self.active
             || now < self.due
             || self.comments < self.config.min_comments
         {
-            return None;
+            return false;
         }
         if !ready {
             if !self.waiting_ready {
                 self.skipped += 1;
                 self.waiting_ready = true;
             }
-            return None;
+            return false;
         }
         self.waiting_ready = false;
         self.due = now.saturating_add(self.config.interval_seconds * 1000);
+        self.comments = 0;
+        self.generated += 1;
+        true
+    }
+    pub fn tick(&mut self, now: u64, ready: bool) -> Option<String> {
+        if self.config.messages.is_empty() || !self.check_and_consume_window(now, ready) {
+            return None;
+        }
         let choices: Vec<_> = (0..self.config.messages.len())
             .filter(|i| self.config.messages.len() == 1 || Some(*i) != self.previous)
             .collect();
         let i = choices[(uuid::Uuid::new_v4().as_u128() % choices.len() as u128) as usize];
-        self.comments = 0;
         self.previous = Some(i);
-        self.generated += 1;
         Some(self.config.messages[i].clone())
     }
     pub fn status(&self, now: u64) -> Value {

@@ -65,12 +65,14 @@ pub struct Level {
 pub enum SupporterTitle {
     SuperFan,
     StarGuardian,
+    Fansclub,
 }
 impl SupporterTitle {
     pub fn label(self) -> &'static str {
         match self {
             Self::SuperFan => "超粉",
             Self::StarGuardian => "星守护",
+            Self::Fansclub => "粉丝团",
         }
     }
 }

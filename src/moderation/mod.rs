@@ -1,5 +1,6 @@
 //! Observation, planning, draft filling and opt-in guarded submission.
 pub mod account_budget;
+pub mod ai;
 pub mod bridge;
 pub mod candidate_preview;
 pub mod config;

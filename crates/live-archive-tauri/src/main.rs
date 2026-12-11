@@ -14,17 +14,41 @@ use tokio::sync::oneshot;
 struct Controller {
     stop: Mutex<Option<oneshot::Sender<()>>>,
     thread: Mutex<Option<thread::JoinHandle<()>>>,
+    dashboard_port: Mutex<Option<u16>>,
     exiting: AtomicBool,
     stopped: AtomicBool,
+}
+
+fn open_or_focus_ai_window(handle: &tauri::AppHandle, url: tauri::Url) {
+    if let Some(existing) = handle.get_webview_window("ai-studio") {
+        let _ = existing.unminimize();
+        let _ = existing.show();
+        let _ = existing.set_focus();
+        return;
+    }
+    let _ = tauri::WebviewWindowBuilder::new(handle, "ai-studio", tauri::WebviewUrl::External(url))
+        .title("直播助手 · AI 场控台")
+        .inner_size(980.0, 820.0)
+        .min_inner_size(680.0, 520.0)
+        .on_new_window(|ext_url, _| {
+            if matches!(ext_url.scheme(), "http" | "https") {
+                open_external(ext_url.as_str());
+            }
+            tauri::webview::NewWindowResponse::Deny
+        })
+        .build();
 }
 
 fn stop_controller(handle: &tauri::AppHandle, controller: &Arc<Controller>) {
     if controller.exiting.swap(true, Ordering::SeqCst) {
         return;
     }
+    if let Some(ai_win) = handle.get_webview_window("ai-studio") {
+        let _ = ai_win.close();
+    }
     if let Some(window) = handle.get_webview_window("main") {
         let _ = window.set_title("直播助手 · 正在收尾…");
-        let _ = window.eval("document.body.innerHTML='<p style=\"font:16px system-ui;padding:3rem;color:#e6e1cf;background:#0b0e14\">正在结束录制并恢复代理，请稍候…</p>'");
+        let _ = window.eval("document.body.innerHTML='<div style=\"min-height:100dvh;display:grid;place-items:center;margin:0;padding:24px;background:#0b0e14;color:#e8edf5;font:14px/1.6 system-ui,-apple-system,sans-serif\"><div style=\"padding:20px 24px;border-radius:12px;background:#111720;border:1px solid #263344\">正在结束录制并恢复代理，请稍候…</div></div>'");
     }
     if let Some(stop) = controller
         .stop
@@ -123,11 +147,14 @@ fn main() {
     let controller = Arc::new(Controller {
         stop: Mutex::new(Some(stop)),
         thread: Mutex::new(None),
+        dashboard_port: Mutex::new(None),
         exiting: AtomicBool::new(false),
         stopped: AtomicBool::new(false),
     });
     let setup_controller = controller.clone();
     let app = tauri::Builder::default().setup(move |app| {
+        let new_win_handle = app.handle().clone();
+        let new_win_controller = setup_controller.clone();
         let _window = tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into()))
             .title("直播助手 · 中控台").inner_size(1280.0, 800.0).min_inner_size(640.0, 480.0)
             .on_page_load(move |_window, payload| {
@@ -137,8 +164,22 @@ fn main() {
                     }
                 }
             })
-            .on_new_window(|url, _| {
-                if matches!(url.scheme(), "http" | "https") { open_external(url.as_str()); }
+            .on_new_window(move |url, _| {
+                let expected_port = *new_win_controller.dashboard_port.lock().unwrap_or_else(|e| e.into_inner());
+                let is_local_ai = url.scheme() == "http"
+                    && url.host_str() == Some("127.0.0.1")
+                    && expected_port.is_some()
+                    && url.port() == expected_port
+                    && (url.path() == "/ai" || url.path().starts_with("/ai/"));
+                if is_local_ai {
+                    let handle = new_win_handle.clone();
+                    let target = url.clone();
+                    let _ = new_win_handle.run_on_main_thread(move || {
+                        open_or_focus_ai_window(&handle, target);
+                    });
+                } else if matches!(url.scheme(), "http" | "https") {
+                    open_external(url.as_str());
+                }
                 tauri::webview::NewWindowResponse::Deny
             }).build()?;
         let handle = app.handle().clone();
@@ -153,6 +194,9 @@ fn main() {
                     }
                     live_archive_core::moderation::control::serve_in_process(&config, |url| {
                         if worker_controller.exiting.load(Ordering::SeqCst) { return; }
+                        if let Ok(parsed) = url.parse::<tauri::Url>() {
+                            *worker_controller.dashboard_port.lock().unwrap_or_else(|e| e.into_inner()) = parsed.port();
+                        }
                         if let Some(window) = handle.get_webview_window("main") {
                             let url = url.replacen("/#", "/?desktop=1#", 1);
                             if let Ok(url) = url.parse() { let _ = window.navigate(url); }
@@ -178,10 +222,12 @@ fn main() {
     }).on_window_event({
         let controller = controller.clone();
         move |window, event| {
-            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                if !controller.stopped.load(Ordering::SeqCst) {
-                    api.prevent_close();
-                    stop_controller(window.app_handle(), &controller);
+            if window.label() == "main" {
+                if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                    if !controller.stopped.load(Ordering::SeqCst) {
+                        api.prevent_close();
+                        stop_controller(window.app_handle(), &controller);
+                    }
                 }
             }
         }

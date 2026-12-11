@@ -43,12 +43,13 @@ async function decode(options){
 }
 test('native star_guard effect for the entering user and current anchor marks a guardian welcome',async()=>{
  const events=await decode();const e=events.find(e=>e.type==='member.entered');
- assert.equal(e.payload.supporter_title,'star_guardian');assert.equal(e.identity.user_id,userId);assert.equal(e.payload.live_eligible,true);
+ assert.equal(e.payload.supporter_title,'star_guardian');assert.equal(e.payload.fan_level,14);assert.equal(e.identity.user_id,userId);assert.equal(e.payload.live_eligible,true);
 });
 test('ordinary members, honor effects, nickname text and other anchors never become guardian welcomes',async()=>{
  for(const options of [{effect:null,nickname:'星守护回家'}, {effect:'honor_level'}, {effect:'fansclub'}, {target:'123'}, {clubAnchor:'123'}, {duplicate:true}]){
   const events=await decode(options);const e=events.find(e=>e.type==='member.entered');
   assert.ok(e);assert.equal(e.payload.supporter_title,undefined,JSON.stringify(options));
+  assert.equal(e.payload.fan_level,options.clubAnchor==='123'?undefined:14,JSON.stringify(options));
  }
 });
 test('old guardian frames and non-entry member changes never emit a welcome',async()=>{

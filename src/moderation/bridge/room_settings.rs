@@ -4,6 +4,16 @@ use anyhow::{Result, bail};
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
+fn deserialize_double_option<'de, T, D>(
+    deserializer: D,
+) -> std::result::Result<Option<Option<T>>, D::Error>
+where
+    T: serde::Deserialize<'de>,
+    D: serde::Deserializer<'de>,
+{
+    serde::Deserialize::deserialize(deserializer).map(Some)
+}
+
 #[derive(Clone, Default, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct RoomRulesPatch {
@@ -12,6 +22,13 @@ pub struct RoomRulesPatch {
     pub gift_variation_enabled: Option<bool>,
     pub welcome_enabled: Option<bool>,
     pub supporter_welcome_enabled: Option<bool>,
+    pub supporter_star_guardian: Option<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_double_option"
+    )]
+    pub supporter_min_fansclub_level: Option<Option<u32>>,
     pub fansclub_joined_enabled: Option<bool>,
     pub gift_template: Option<String>,
     pub overflow_template: Option<String>,
@@ -39,6 +56,11 @@ impl RoomRulesPatch {
         }
         assign!(welcome_enabled, self.welcome_enabled);
         assign!(supporter_welcome_enabled, self.supporter_welcome_enabled);
+        assign!(supporter_star_guardian, self.supporter_star_guardian);
+        assign!(
+            supporter_min_fansclub_level,
+            self.supporter_min_fansclub_level
+        );
         assign!(fansclub_joined_enabled, self.fansclub_joined_enabled);
         assign!(gift_template, self.gift_template);
         assign!(overflow_template, self.overflow_template);
@@ -242,6 +264,12 @@ impl ProbeBridge {
             .clone();
         let mut rules = profile.rules;
         patch.clone().apply(&mut rules);
+        if rules
+            .supporter_min_fansclub_level
+            .is_some_and(|n| !(1..=100_000).contains(&n))
+        {
+            bail!("身份欢迎粉丝团最低等级需在 1 至 100000 之间");
+        }
         Engine::new(rules.clone())?;
         crate::moderation::candidate_preview::CandidatePreview::with_format(room.to_owned(), &rules)?;
         let timed = patch.timed_messages.clone().unwrap_or(profile.timed);
@@ -342,7 +370,9 @@ impl ProbeBridge {
         Ok(changed)
     }
     pub fn waits_for_room_identity(&self) -> bool {
-        self.candidate_config.enabled && self.candidate_config.needs_page_identity()
+        (self.candidate_config.enabled && self.candidate_config.needs_page_identity())
+            || (self.scope.platform() == "wechat_channels"
+                && (self.unified_ui || self.likes_config.enabled))
     }
     pub fn update_room_likes(
         &mut self,
@@ -422,7 +452,7 @@ impl ProbeBridge {
             rooms.insert(identity.to_owned(), json!({"room_id":identity,
                 "rules":{"gift":{"enabled":p.rules.gift_enabled,"show_quantity":p.rules.gift_show_quantity,"template":p.rules.gift_template,"overflow_template":p.rules.overflow_template,"variation_enabled":p.rules.gift_variation.enabled},
                 "welcome":{"enabled":p.rules.welcome_enabled,"template":p.rules.welcome_template},
-                "supporter_welcome":{"enabled":p.rules.supporter_welcome_enabled,"template":p.rules.supporter_welcome_template,"min_fansclub_level":p.rules.supporter_min_fansclub_level},
+                "supporter_welcome":{"enabled":p.rules.supporter_welcome_enabled,"star_guardian":p.rules.supporter_star_guardian,"min_fansclub_level":p.rules.supporter_min_fansclub_level,"template":p.rules.supporter_welcome_template},
                 "fansclub_joined":{"enabled":p.rules.fansclub_joined_enabled,"template":p.rules.fansclub_joined_template},
                 "upgrade":{"fansclub":p.rules.fansclub_upgrade_enabled,"honor":p.rules.honor_upgrade_enabled,"wealth":p.rules.wealth_upgrade_enabled,"template":p.rules.upgrade_template}},
                 "timed_messages":p.timed,"keyword_replies":p.keywords,"likes":p.likes}));

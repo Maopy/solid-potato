@@ -68,6 +68,7 @@ pub struct LoadedTask {
     pub config_path: PathBuf,
 }
 pub struct LoadedControl {
+    pub config_dir: PathBuf,
     pub config: ControlConfig,
     pub tasks: Vec<LoadedTask>,
 }
@@ -122,7 +123,12 @@ impl LoadedControl {
         }
         c.recording.validate()?;
         c.recording.resolve(&base);
-        if c.directory.is_relative() {
+        if c.directory == Path::new("@user-data") {
+            c.directory = directories::ProjectDirs::from("io", "livearchive", "LiveArchive")
+                .context("finding persistent controller data directory")?
+                .data_local_dir()
+                .join("moderation");
+        } else if c.directory.is_relative() {
             c.directory = base.join(&c.directory);
         }
         if c.injection.mitmdump.is_relative() && c.injection.mitmdump.components().count() > 1 {
@@ -204,7 +210,11 @@ impl LoadedControl {
         {
             bail!("system proxy management requires a WeChat task");
         }
-        Ok(Self { config: c, tasks })
+        Ok(Self {
+            config_dir: base,
+            config: c,
+            tasks,
+        })
     }
 }
 fn task_id(s: &str) -> bool {
@@ -223,6 +233,7 @@ pub struct TaskRuntime {
 pub struct Controller {
     pub tasks: BTreeMap<String, TaskRuntime>,
     pub userscript: Option<super::userscript::UserscriptHub>,
+    pub ai_hub: super::ai::AiHub,
 }
 impl Controller {
     pub async fn bind(loaded: &LoadedControl) -> Result<Self> {
@@ -232,6 +243,7 @@ impl Controller {
             super::room_profiles::migrate_legacy_overlays(&task.config_path)
                 .with_context(|| format!("migrate room settings for {}", task.id))?;
         }
+        let ai_hub = super::ai::AiHub::load(loaded.config_dir.clone())?;
         let mut budgets = BTreeMap::new();
         for a in &loaded.config.accounts {
             budgets.insert(
@@ -239,14 +251,18 @@ impl Controller {
                 Arc::new(Mutex::new(AccountBudget::new(a.scheduler.clone())?)),
             );
         }
+        let userscript = loaded.config.douyin_userscript.enabled.then(|| {
+            let hub = super::userscript::UserscriptHub::new(
+                loaded.config.directory.clone(),
+                loaded.config.recording.enabled,
+            );
+            hub.set_ai_hub(ai_hub.clone());
+            hub
+        });
         let mut result = Self {
             tasks: BTreeMap::new(),
-            userscript: loaded.config.douyin_userscript.enabled.then(|| {
-                super::userscript::UserscriptHub::new(
-                    loaded.config.directory.clone(),
-                    loaded.config.recording.enabled,
-                )
-            }),
+            userscript,
+            ai_hub: ai_hub.clone(),
         };
         for task in &loaded.tasks {
             let current = match ModerationConfig::load(&task.config_path) {
@@ -287,6 +303,7 @@ impl Controller {
                     ProbeJournal::open(&directory.join("moderation-probe.sqlite3"))?,
                 );
                 bridge.set_config_path(task.config_path.clone());
+                bridge.set_ai_hub(ai_hub.clone());
                 let options = current.probe_options();
                 bridge.configure_room_profiles(options.room_profiles.clone());
                 bridge.configure_task(&task.id, budgets[&task.account_id].clone())?;

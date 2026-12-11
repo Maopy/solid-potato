@@ -14,7 +14,7 @@ let draining = false, ackedSeq = 0;
 let candidateStatus = null, candidateUpdatedAt = 0, timedStatus=null, keywordStatus=null, manualPending=0;
 const observedCounts = Object.create(null), generatedCounts = Object.create(null), acknowledgedCounts = Object.create(null), drainers = [];
 let moderationEnabled=BOOT.moderation_enabled!==false, moderationEpoch=BOOT.control_epoch||0;
-const moderationListeners=[],recordingRequests=new Set();
+const moderationListeners=[],recordingRequests=new Set(),likeBurstRequests=new Set();
 const applyModeration=state=>{
   if(!state||state.epoch<moderationEpoch)return false;
   const changed=moderationEnabled!==state.enabled;
@@ -115,13 +115,13 @@ sdk.setModerationEnabled=async enabled=>{
   const state=await post('control',{scope:{v:1,connection_id:session.connection_id,binding_id:session.binding_id,page_url:BOOT.room_url},enabled},session.token);
   applyModeration(state);return state;
 };
-sdk.claimLikePeriod=async initial=>{
+sdk.claimLikePeriod=async(initial,roomIdentity)=>{
   if(!session||stopped||!BOOT.like_period_ledger)throw Error('请连接支持点赞时段记录的新版后台');
-  return post('likes/claim',{v:1,connection_id:session.connection_id,binding_id:session.binding_id,page_url:BOOT.room_url,initial:initial===true},session.token);
+  return post('likes/claim',{v:1,connection_id:session.connection_id,binding_id:session.binding_id,page_url:BOOT.room_url,initial:initial===true,...(typeof roomIdentity==='string'&&roomIdentity?{room_identity:roomIdentity}:{})},session.token);
 };
-sdk.claimLikeAction=async()=>{
+sdk.claimLikeAction=async roomIdentity=>{
   if(!session||stopped||!BOOT.like_period_ledger)throw Error('请连接支持点赞控制的新版后台');
-  return post('likes/tick',{v:1,connection_id:session.connection_id,binding_id:session.binding_id,page_url:BOOT.room_url},session.token);
+  return post('likes/tick',{v:1,connection_id:session.connection_id,binding_id:session.binding_id,page_url:BOOT.room_url,...(typeof roomIdentity==='string'&&roomIdentity?{room_identity:roomIdentity}:{})},session.token);
 };
 const recordingApi=async(action,body)=>{
   if(typeof userscriptRecordingTransport==='function')return userscriptRecordingTransport(action,body);
@@ -236,7 +236,7 @@ const tick = async () => {
       while (pending.length && pending[0].seq <= result.acked_seq) pending.shift();
       if (stopped) return;
     }
-    if (BOOT.automatic_send || BOOT.input_open_test || manualPending>0) await fillExecutor?.prepareInput?.(manualPending || fillStatus?.pending || (timedStatus?.active&&timedStatus.remaining_ms<=3000?1:0),manualPending>0);
+    if (BOOT.automatic_send || BOOT.input_open_test || manualPending>0) await fillExecutor?.prepareInput?.(manualPending || fillStatus?.pending || (timedStatus?.active&&!timedStatus.remaining_comments&&timedStatus.remaining_ms<=3000?1:0),manualPending>0);
     if (stopped || !sameRoom()) { dispose(); return; }
     const pollStarted = BOOT.fill_preview||BOOT.manual_send ? performance.now() : 0;
     const inputState=fillExecutor?.getStatus(manualPending>0);
@@ -263,6 +263,10 @@ const tick = async () => {
     if(result.speech_request&&sdk.applySpeechRequest)await sdk.applySpeechRequest(result.speech_request);
     timedStatus=result.timed_messages||null;
     sdk.applyLikesConfig?.(result.likes_config);
+    if(result.like_burst&&!likeBurstRequests.has(result.like_burst.id)){
+      likeBurstRequests.add(result.like_burst.id);
+      sdk.triggerLikeBurst?.(result.like_burst.count);
+    }
     keywordStatus=result.keyword_replies||null;
     candidateStatus = result.candidate_preview || null;
     candidateUpdatedAt = performance.now();

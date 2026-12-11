@@ -14,6 +14,20 @@ spec.loader.exec_module(package)
 
 
 class ReleaseConfigInheritance(unittest.TestCase):
+    def test_shared_data_migration_preserves_custom_paths(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            config = directory / 'unified.yml'
+            for value in ('../data/unified', '"../data/unified"', "'../data/unified'"):
+                config.write_text(f'directory: {value} # logs\n', encoding='utf-8')
+                package.migrate_shared_unified_directory(directory)
+                self.assertEqual(config.read_text(encoding='utf-8'), "directory: '@user-data' # logs\n")
+            for value in ('E:/my-data', '../data/custom', "'@user-data'"):
+                original = f'directory: {value}\n'
+                config.write_text(original, encoding='utf-8')
+                package.migrate_shared_unified_directory(directory)
+                self.assertEqual(config.read_text(encoding='utf-8'), original)
+
     def test_windows_desktop_uses_tauri_build_output_and_checks_version(self):
         repo = Path('fixture')
         assets = package.release_assets(repo, '0.5.17', 'windows-x64')

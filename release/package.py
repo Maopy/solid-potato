@@ -78,6 +78,17 @@ def migrate_unified(directory):
             stream.write("\n# 抖音用户脚本接入；视频号继续使用代理。\ndouyin_userscript:\n  enabled: true\n  port: 2025\n  key_file: ../../.live-archive-userscript-key\n")
 
 
+def migrate_shared_unified_directory(directory):
+    """Switch only the old shipped default; preserve custom data directories."""
+    path = directory / 'unified.yml'
+    if path.exists():
+        text = path.read_text(encoding='utf-8')
+        updated = re.sub(r'^(directory:\s*)["\']?\.\./data/unified["\']?(\s*(?:#.*)?)$',
+                         r"\1'@user-data'\2", text, count=1, flags=re.M)
+        if updated != text:
+            path.write_text(updated, encoding='utf-8')
+
+
 def migrate_recording(directory):
     """Expose the external default without overwriting any recording preference."""
     example = directory / 'recording.example.yml'
@@ -98,7 +109,7 @@ def migrate_likes(directory):
         if path.exists() and not re.search(r'^likes\s*:', path.read_text(encoding='utf-8'), re.M):
             with path.open('a', encoding='utf-8') as stream:
                 stream.write('\n# 点赞独立于场控和录制；页面加载后默认关闭，在面板手动开启。\n'
-                             f'likes:\n  enabled: true\n  mode: {mode}\n  interval_ms: 800\n'
+                             f'likes:\n  enabled: true\n  mode: {mode}\n  interval_ms: 100\n'
                              '  every_minutes: 10\n  batch_count: 200\n'
                              '  missed: catch_up_once\n  target_selector: null\n')
 
@@ -280,7 +291,11 @@ def main():
     binary = output / ('live-archive-core.exe' if args.target.startswith('windows-') else 'live-archive-core')
     verify_binary_version(binary, version)
     if source is not None:
-        backup = inherit_config(source, output, lambda directory: validate_configs(binary, directory),
+        def validate_inherited(directory):
+            if not args.inherit_config_only:
+                migrate_shared_unified_directory(directory)
+            validate_configs(binary, directory)
+        backup = inherit_config(source, output, validate_inherited,
                                 keep_backup=args.inherit_config_only)
         if not args.inherit_config_only:
             inherit_local_asr(source, output)
@@ -307,6 +322,16 @@ def main():
                 text = re.sub(r'^(\s*wealth:\s*)false(\s*(?:#.*)?)$', r'\1true\2', text, flags=re.M)
                 path.write_text(text, encoding='utf-8')
         validate_configs(binary, output / 'config')
+    # 0.6.8 speeds up legacy 400/800ms WeChat continuous like intervals to 100ms once;
+    # later releases preserve any interval chosen by the user.
+    if version == '0.6.8' and not args.inherit_config_only:
+        path = output / 'config' / 'wechat-auto.yml'
+        if path.exists():
+            text = path.read_text(encoding='utf-8')
+            updated = re.sub(r'^(\s*interval_ms:\s*)(?:400|800)(\s*(?:#.*)?)$', r'\g<1>100\2', text, flags=re.M)
+            if updated != text:
+                path.write_text(updated, encoding='utf-8')
+                validate_configs(binary, output / 'config')
     archive_release(output, assets, args.target)
 
 

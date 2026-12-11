@@ -31,6 +31,8 @@ python -X utf8 release/package.py
 
 解压整个 ZIP，编辑 `config` 中的直播间配置（视频号默认 `candidate_preview.recipient_from_page: true`，从直播页识别主播；也可填写 `recipient_user_id` 手动指定），再双击 `启动场控.exe`。支持中文和空格路径。可将便携版 FFmpeg、mitmdump 及所需 DLL 放进包内 `tools` 目录，或使用 PATH 中安装的版本。
 
+从 0.6.10 起，中控默认将日志等数据存到 Windows 用户本地应用数据目录的 `livearchive/LiveArchive/data/moderation`，不随程序版本目录变化。旧版本的日志仍在旧版本目录，升级不会自动合并；继承配置时仅将旧默认 `../data/unified` 切换到固定目录，自定义路径保持不变。新目录会使用独立代理证书，首次运行可能需要重新信任。
+
 系统代理和证书行为沿用 YAML 中明确启用的 `injection.system_proxy`。首次运行可能出现 Windows 证书信任提示，证书安装到当前用户的受信任根证书存储。正常退出时关闭中控窗口，等待后台完成录制收尾和代理恢复。Windows 场控还会启动独立恢复进程，在主进程异常终止后恢复仍由本程序占用的 HTTP/HTTPS 代理，保留后来手工修改的代理。
 
 Windows 代理在套接字清理的 `shutdown()` 阶段遇到对端重置（WinError 10054）时继续关闭连接并注销，避免 Python Proactor 清理回调抛错。兼容处理仅存在于本程序生成的代理插件中，不修改全局 Python；其他连接错误和协议异常仍会报告。

@@ -66,6 +66,10 @@ impl Engine {
         })
     }
 
+    pub fn config(&self) -> &RulesConfig {
+        &self.config
+    }
+
     /// Replace validated formatting and rule settings without resetting room
     /// state, deduplication, pending batches, or already-created actions.
     pub fn update_rules(&mut self, config: RulesConfig) -> Result<()> {

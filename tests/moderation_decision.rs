@@ -6,6 +6,7 @@ use serde_json::json;
 #[ignore = "requires LIVE_ARCHIVE_DECISION_CONFIG and the local CUDA model"]
 async fn local_startlux_scores_comments_without_moderation_and_keeps_rooms_isolated() {
     assert!(std::env::var_os("LIVE_ARCHIVE_DECISION_CONFIG").is_some());
+    live_archive_core::moderation::decision::set_enabled(true);
     let first = Timeline::default();
     let second = Timeline::default();
     let now = chrono::Utc::now().timestamp_millis();

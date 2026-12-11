@@ -1,4 +1,5 @@
 # Merge rules.gift.variation into the existing room YAML; this is not a standalone room config.
+# Tier thresholds (min_unit_value) match against the summed total value of gifts in the 5s thank window (including combo counts).
 rules:
   gift:
     variation:

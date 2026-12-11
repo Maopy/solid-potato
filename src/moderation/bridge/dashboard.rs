@@ -5,6 +5,35 @@ use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 use uuid::Uuid;
 
+pub struct AiRoomSnapshot {
+    pub dashboard_id: String,
+    pub room_key: String,
+    pub platform: String,
+    pub label: String,
+    pub anchor_name: Option<String>,
+    pub seed_messages: Vec<String>,
+    pub timeline: crate::moderation::timeline::Timeline,
+}
+
+const MIN_DOUYIN_MANUAL_SEND_VERSION: (u32, u32, u32) = (0, 5, 14);
+const RECOMMENDED_DOUYIN_SCRIPT_VERSION: (u32, u32, u32) = (0, 6, 25);
+
+fn parse_semver_prefix(raw: &str) -> Option<(u32, u32, u32)> {
+    let core = raw.split('-').next()?;
+    let mut parts = core.split('.');
+    let major = parts.next()?.parse::<u32>().ok()?;
+    let minor = parts.next()?.parse::<u32>().ok()?;
+    let patch = parts.next()?.parse::<u32>().ok()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    Some((major, minor, patch))
+}
+
+fn version_at_least(raw: Option<&str>, min: (u32, u32, u32)) -> bool {
+    raw.and_then(parse_semver_prefix).is_some_and(|v| v >= min)
+}
+
 impl ProbeBridge {
     pub fn configure_ui(&mut self, recording: bool, unified: bool) {
         self.recording_ui = recording;
@@ -162,7 +191,26 @@ impl ProbeBridge {
                 continue;
             }
             let name = session.anchor_name.as_deref().unwrap_or(label);
-            groups.insert(key.clone(), json!({"id":Self::dashboard_id(task,key),"label":name,"anchor_name":session.anchor_name,"url":url,"platform":"wechat_channels","control":self.control_status_for(connection)}));
+            let timed = &session.profile.timed;
+            groups.insert(
+                key.clone(),
+                json!({
+                    "id": Self::dashboard_id(task, key),
+                    "label": name,
+                    "anchor_name": session.anchor_name,
+                    "room_identity": session.room_identity,
+                    "timed_summary": {
+                        "enabled": timed.enabled,
+                        "interval_seconds": timed.interval_seconds,
+                        "min_comments": timed.min_comments,
+                        "count_scope": timed.count_scope,
+                        "messages_count": timed.messages.len(),
+                    },
+                    "url": url,
+                    "platform": "wechat_channels",
+                    "control": self.control_status_for(connection)
+                }),
+            );
         }
         groups.into_values().collect()
     }
@@ -275,6 +323,24 @@ impl ProbeBridge {
         self.recording_result = Some(json!({"state":"pending","message":"等待直播页响应"}));
         Ok(json!({"request_id":id}))
     }
+    pub fn dashboard_like_burst(&mut self, connection: &str, count: u32) -> Result<Value> {
+        if self.draining {
+            bail!("场控正在关闭");
+        }
+        if count == 0 || count > 10_000 {
+            bail!("点赞个数需在 1 到 10000 之间");
+        }
+        if !self
+            .sessions
+            .get(connection)
+            .is_some_and(|s| s.last_seen.elapsed() < Duration::from_secs(15))
+        {
+            bail!("直播页未连接");
+        }
+        let id = Uuid::new_v4().to_string();
+        self.like_burst_request = Some((id.clone(), connection.to_owned(), count, Instant::now()));
+        Ok(json!({"request_id":id,"count":count}))
+    }
     pub fn dashboard_send(&mut self, connection: Option<&str>, text: &str) -> Result<Value> {
         crate::moderation::fill::validate_text(text)
             .map_err(|_| anyhow::anyhow!("请输入 1 至 80 个字符，不能包含换行或控制字符"))?;
@@ -301,7 +367,7 @@ impl ProbeBridge {
             .filter(|s| s.last_seen.elapsed() < Duration::from_secs(15))
             .ok_or_else(|| anyhow::anyhow!("直播页未连接"))?;
         if self.scope.platform() == "douyin"
-            && session.client_version.as_deref() != Some(env!("CARGO_PKG_VERSION"))
+            && !version_at_least(session.client_version.as_deref(), MIN_DOUYIN_MANUAL_SEND_VERSION)
         {
             bail!("请在中控更新抖音脚本并刷新直播页");
         }
@@ -344,7 +410,9 @@ impl ProbeBridge {
                     .and_then(|id| s.manual_fill.as_ref()?.action_status(id))
             });
         json!({"manual_message":manual_message,"settings_error":self.config_error,"storage_warning":self.storage_warning,"speech":speech,"speech_available":self.unified_ui,"speech_pending":self.speech_request.as_ref().is_some_and(|(_,_,at)| at.elapsed()<Duration::from_secs(15)),"speech_feedback":if self.speech_request.as_ref().is_some_and(|(_,_,at)| at.elapsed()>=Duration::from_secs(15)){Some("直播页未响应，请刷新直播页后重试".to_owned())}else{self.speech_feedback.clone()},"enabled":self.moderation_enabled,"epoch":self.control_epoch,"recording":self.recording_ui,
-            "client_outdated":self.scope.platform()=="douyin" && self.unified_ui && self.sessions.values().any(|s|s.last_seen.elapsed()<Duration::from_secs(15) && s.client_version.as_deref()!=Some(env!("CARGO_PKG_VERSION"))),
+            "client_version":self.sessions.values().filter(|s|s.last_seen.elapsed()<Duration::from_secs(15)).find_map(|s|s.client_version.clone()),
+            "client_outdated":self.scope.platform()=="douyin" && self.unified_ui && self.sessions.values().any(|s|s.last_seen.elapsed()<Duration::from_secs(15) && !version_at_least(s.client_version.as_deref(), MIN_DOUYIN_MANUAL_SEND_VERSION)),
+            "script_update_available":self.scope.platform()=="douyin" && self.unified_ui && self.sessions.values().any(|s|s.last_seen.elapsed()<Duration::from_secs(15) && !version_at_least(s.client_version.as_deref(), RECOMMENDED_DOUYIN_SCRIPT_VERSION)),
             "connected_pages":self.sessions.values().filter(|s|s.last_seen.elapsed()<Duration::from_secs(15)).count(),"automatic_send":self.automatic_send,"blocked":self.sessions.values().any(|s|s.fill.as_ref().is_some_and(|f|f.status()["blocked"]==true)),"recording_result":if self.recording_request.as_ref().is_some_and(|(_,_,at)|at.elapsed()>=Duration::from_secs(15)){Some(json!({"state":"failed","message":"直播页未响应，请重新打开并播放直播后重试"}))}else{self.recording_result.clone()}})
     }
     pub fn set_moderation_enabled(&mut self, enabled: bool) -> Result<Value> {
@@ -483,5 +551,198 @@ impl ProbeBridge {
         self.recording_request = Some((id.clone(), connection, Instant::now()));
         self.recording_result = Some(json!({"state":"pending","message":"等待直播页响应"}));
         Ok(json!({"request_id":id}))
+    }
+    pub fn request_like_burst(&mut self, count: u32) -> Result<Value> {
+        if self.draining {
+            bail!("场控正在关闭");
+        }
+        if count == 0 || count > 10_000 {
+            bail!("点赞个数需在 1 到 10000 之间");
+        }
+        let connection = self
+            .sessions
+            .iter()
+            .filter(|(_, s)| s.last_seen.elapsed() < Duration::from_secs(15))
+            .min_by_key(|(_, s)| s.last_seen.elapsed())
+            .map(|(id, _)| id.clone())
+            .ok_or_else(|| anyhow::anyhow!("直播页未连接，请先打开直播页"))?;
+        let id = Uuid::new_v4().to_string();
+        self.like_burst_request = Some((id.clone(), connection, count, Instant::now()));
+        Ok(json!({"request_id":id,"count":count}))
+    }
+
+    pub fn timed_summary(&self) -> Value {
+        json!({
+            "enabled": self.timed_config.enabled,
+            "interval_seconds": self.timed_config.interval_seconds,
+            "min_comments": self.timed_config.min_comments,
+            "count_scope": self.timed_config.count_scope,
+            "messages_count": self.timed_config.messages.len(),
+        })
+    }
+
+    pub(super) fn dashboard_room_id_for(&self, connection: &str) -> String {
+        if self.scope.platform() == "wechat_channels" {
+            if let Some((key, task)) = self
+                .sessions
+                .get(connection)
+                .and_then(|s| s.control_key.as_deref())
+                .zip(self.task_id.as_deref())
+            {
+                return Self::dashboard_id(task, key);
+            }
+        }
+        self.task_id
+            .clone()
+            .unwrap_or_else(|| self.scope.room_key.clone())
+    }
+
+    pub(super) fn ai_room_key_for(&self, connection: &str, dash_id: &str) -> String {
+        if self.scope.platform() == "douyin" {
+            crate::moderation::ai::config_store::make_room_key(
+                "douyin",
+                Some(&self.scope.room_key),
+                dash_id,
+            )
+        } else {
+            let identity = self
+                .sessions
+                .get(connection)
+                .and_then(|s| s.room_identity.as_deref());
+            crate::moderation::ai::config_store::make_room_key("wechat_channels", identity, dash_id)
+        }
+    }
+
+    pub(super) fn notify_ai_chat(
+        &self,
+        connection: &str,
+        entry: &crate::moderation::timeline::Entry,
+    ) {
+        let Some(hub) = &self.ai_hub else {
+            return;
+        };
+        let Some(session) = self.sessions.get(connection) else {
+            return;
+        };
+        let own_text = session
+            .fill
+            .as_ref()
+            .is_some_and(|f| f.is_own_text(&entry.text))
+            || session
+                .manual_fill
+                .as_ref()
+                .is_some_and(|f| f.is_own_text(&entry.text))
+            || (self.delivery.actor_user_id.is_some()
+                && entry.user_id == self.delivery.actor_user_id);
+        if own_text {
+            return;
+        }
+        let dash_id = self.dashboard_room_id_for(connection);
+        let room_key = self.ai_room_key_for(connection, &dash_id);
+        let anchor = session
+            .anchor_name
+            .clone()
+            .or_else(|| self.anchor_name.clone());
+        let label = anchor.clone().unwrap_or_else(|| dash_id.clone());
+        let viewer_name = entry
+            .user_id
+            .as_ref()
+            .and_then(|uid| session.profile.rules.gift_nicknames.get(uid))
+            .cloned()
+            .unwrap_or_else(|| entry.nickname.clone());
+        let is_star_guardian = entry.supporter_title
+            == Some(crate::moderation::events::SupporterTitle::StarGuardian);
+
+        hub.observe_vip_chat(crate::moderation::ai::VipChatCandidate {
+            dashboard_room_id: dash_id.clone(),
+            room_key: room_key.clone(),
+            platform: self.scope.platform().to_owned(),
+            room_label: label.clone(),
+            anchor_name: anchor.clone(),
+            entry_id: entry.id.clone(),
+            user_id: entry.user_id.clone().unwrap_or_default(),
+            viewer_name,
+            fan_level: entry.fan_level,
+            is_star_guardian,
+            text: entry.text.clone(),
+            at_ms: entry.at_ms,
+            timeline: session.timeline.clone(),
+        });
+
+        if !session.timed.is_active_enabled() {
+            hub.observe_standalone_periodic_chat(
+                &entry.id,
+                crate::moderation::ai::PeriodicTrigger {
+                    dashboard_room_id: dash_id,
+                    room_key,
+                    platform: self.scope.platform().to_owned(),
+                    room_label: label,
+                    anchor_name: anchor,
+                    interval_seconds: session.profile.timed.interval_seconds,
+                    min_comments: session.profile.timed.min_comments,
+                    seed_messages: session.profile.timed.messages.clone(),
+                    timeline: session.timeline.clone(),
+                },
+            );
+        }
+    }
+
+    pub fn ai_snapshot(
+        &self,
+        dash_id: &str,
+        fallback_label: &str,
+        connection: Option<&str>,
+    ) -> AiRoomSnapshot {
+        if let Some(conn) = connection {
+            if let Some(session) = self.sessions.get(conn) {
+                let anchor = session
+                    .anchor_name
+                    .clone()
+                    .or_else(|| self.anchor_name.clone());
+                let label = anchor
+                    .clone()
+                    .unwrap_or_else(|| fallback_label.to_owned());
+                return AiRoomSnapshot {
+                    dashboard_id: dash_id.to_owned(),
+                    room_key: self.ai_room_key_for(conn, dash_id),
+                    platform: self.scope.platform().to_owned(),
+                    label,
+                    anchor_name: anchor,
+                    seed_messages: session.profile.timed.messages.clone(),
+                    timeline: session.timeline.clone(),
+                };
+            }
+        }
+        let room_key = if self.scope.platform() == "douyin" {
+            crate::moderation::ai::config_store::make_room_key(
+                "douyin",
+                Some(&self.scope.room_key),
+                dash_id,
+            )
+        } else {
+            let identity = self
+                .sessions
+                .values()
+                .find_map(|s| s.room_identity.as_deref());
+            crate::moderation::ai::config_store::make_room_key("wechat_channels", identity, dash_id)
+        };
+        let anchor = self.anchor_name.clone();
+        let label = anchor
+            .clone()
+            .unwrap_or_else(|| fallback_label.to_owned());
+        let seed_messages = self
+            .room_profiles
+            .get(&self.scope.room_key)
+            .map(|p| p.timed.messages.clone())
+            .unwrap_or_else(|| self.timed_config.messages.clone());
+        AiRoomSnapshot {
+            dashboard_id: dash_id.to_owned(),
+            room_key,
+            platform: self.scope.platform().to_owned(),
+            label,
+            anchor_name: anchor,
+            seed_messages,
+            timeline: self.timeline.clone(),
+        }
     }
 }

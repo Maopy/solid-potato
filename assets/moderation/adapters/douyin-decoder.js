@@ -94,7 +94,7 @@ const douyinDecoder = (() => {
       sdk.emit("probe.status", "diagnostic", { stage: "historical_message_ignored" }); return;
     }
     let fanLevel;
-    if (type === 'chat.received' && room?.room_id === roomId && room.recipient_user_id) {
+    if ((type === 'chat.received' || type === 'member.entered') && room?.room_id === roomId && room.recipient_user_id) {
       try { const club=sub(sub(who.fields,24),1), level=number(club,2);
         if(id(club,6)===room.recipient_user_id && level>0n && level<=100000n)fanLevel=Number(level);
       } catch (_) { /* A malformed badge must not discard the comment. */ }

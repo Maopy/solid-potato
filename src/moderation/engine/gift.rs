@@ -217,7 +217,14 @@ impl Engine {
                 names.push((item.name.clone(), item.quantity.map(u128::from)));
             }
         }
-        let unit_value = batch.items.iter().filter_map(|i| i.unit_value).max();
+        let total_value = batch
+            .items
+            .iter()
+            .filter_map(|i| {
+                crate::moderation::gift_text::valid_unit_value(i.unit_value)
+                    .map(|v| v.saturating_mul(i.quantity.unwrap_or(1).max(1)))
+            })
+            .reduce(u64::saturating_add);
         let nickname = clean_text(
             &batch.nickname,
             if self.config.gift_show_quantity {
@@ -232,7 +239,7 @@ impl Engine {
                 nickname,
                 String::new(),
                 true,
-                unit_value,
+                total_value,
             );
         }
         let list = names
@@ -246,7 +253,7 @@ impl Engine {
             .collect::<Vec<_>>()
             .join("、");
         self.gift_text
-            .render_for(&batch.user_id, nickname, list, false, unit_value)
+            .render_for(&batch.user_id, nickname, list, false, total_value)
     }
 
 }

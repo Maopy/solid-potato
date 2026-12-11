@@ -478,3 +478,94 @@ fn core_supporter_cooldown_is_per_scope_per_user_and_prevents_general_duplicates
         1
     );
 }
+
+#[test]
+fn douyin_supporter_welcome_unions_star_guardian_and_fansclub_level() {
+    use live_archive_core::moderation::{online::OnlinePreview, protocol::ProbeEvent};
+
+    let make_entry = |id: &str, user: &str, nick: &str, star: bool, fan_level: Option<u32>| {
+        let now_ms = chrono::Utc::now().timestamp_millis();
+        let mut payload = json!({
+            "decoder": "douyin.pb.v1",
+            "internal_room_id": "123",
+            "recipient_user_id": "456",
+            "label": "native_entry",
+            "observed_at_ms": now_ms,
+            "live_eligible": true
+        });
+        if star {
+            payload["supporter_title"] = json!("star_guardian");
+        }
+        if let Some(lv) = fan_level {
+            payload["fan_level"] = json!(lv);
+        }
+        ProbeEvent {
+            seq: 1,
+            event_id: id.into(),
+            event_type: "member.entered".into(),
+            source_kind: "network".into(),
+            native_event_id: Some(id.into()),
+            user_id: Some(user.into()),
+            nickname: Some(nick.into()),
+            payload,
+        }
+    };
+    let welcomed_texts = |audits: &[live_archive_core::moderation::engine::Audit]| -> Vec<String> {
+        audits
+            .iter()
+            .filter(|a| a.kind == "planned")
+            .filter_map(|a| a.action.as_ref())
+            .filter(|act| act.kind == ActionKind::Welcome)
+            .map(|act| act.text.clone())
+            .collect()
+    };
+
+    // Union: star_guardian=true OR fan_level>=10
+    let mut ingestor = OnlinePreview::with_rules(
+        "123".into(),
+        "session-1".into(),
+        RulesConfig {
+            welcome_enabled: false,
+            supporter_welcome_enabled: true,
+            supporter_star_guardian: true,
+            supporter_min_fansclub_level: Some(10),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        welcomed_texts(&ingestor.ingest(0, &make_entry("1001", "2001", "甲", true, Some(3))).unwrap()),
+        ["欢迎星守护甲来到直播间，感谢支持！"]
+    );
+    assert_eq!(
+        welcomed_texts(&ingestor.ingest(1, &make_entry("1002", "2002", "乙", false, Some(10))).unwrap()),
+        ["欢迎粉丝团乙来到直播间，感谢支持！"]
+    );
+    assert_eq!(
+        welcomed_texts(&ingestor.ingest(2, &make_entry("1003", "2003", "丙", true, Some(15))).unwrap()),
+        ["欢迎星守护丙来到直播间，感谢支持！"]
+    );
+    assert!(
+        welcomed_texts(&ingestor.ingest(3, &make_entry("1004", "2004", "丁", false, Some(9))).unwrap())
+            .is_empty()
+    );
+
+    // Disable star_guardian, keep min_fansclub_level=10
+    ingestor
+        .update_rules(RulesConfig {
+            welcome_enabled: false,
+            supporter_welcome_enabled: true,
+            supporter_star_guardian: false,
+            supporter_min_fansclub_level: Some(10),
+            ..Default::default()
+        })
+        .unwrap();
+    assert!(
+        welcomed_texts(&ingestor.ingest(4, &make_entry("1005", "2005", "戊", true, Some(5))).unwrap())
+            .is_empty()
+    );
+    assert_eq!(
+        welcomed_texts(&ingestor.ingest(5, &make_entry("1006", "2006", "己", true, Some(12))).unwrap()),
+        ["欢迎粉丝团己来到直播间，感谢支持！"]
+    );
+}

@@ -1,0 +1,2059 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>直播助手 · AI 场控台</title>
+<style>
+:root{
+  color-scheme:dark;
+  font:14px/1.5 system-ui,-apple-system,"Microsoft YaHei UI","PingFang SC",sans-serif;
+  --bg:#0b0e14;
+  --surface:#111720;
+  --surface-elevated:#151d28;
+  --surface-control:#18212c;
+  --surface-hover:#243140;
+  --surface-subtle:#141c26;
+  --surface-input:#0d131b;
+  --surface-tag:#222c3a;
+  --line:#263344;
+  --line-strong:#35465c;
+  --text:#e8edf5;
+  --muted:#94a3b8;
+  --muted-strong:#cbd5e1;
+  --accent:#38bdf8;
+  --accent-bg:#0284c7;
+  --accent-bg-hover:#0369a1;
+  --accent-soft:rgba(56,189,248,.14);
+  --accent-text:#7dd3fc;
+  --gold:#fbbf24;
+  --gold-bg:#272013;
+  --gold-line:#705525;
+  --ok:#34d399;
+  --ok-bg:#113327;
+  --warning:#fbbf24;
+  --warning-bg:#362812;
+  --error:#f87171;
+  --error-bg:#3b1920;
+  --ring:#38bdf8;
+  color:var(--text);
+  background:var(--bg);
+}
+*{box-sizing:border-box}
+::selection{background:rgba(56,189,248,.28);color:var(--text)}
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:#2d3b4e;border-radius:999px;border:2px solid transparent;background-clip:content-box}
+::-webkit-scrollbar-thumb:hover{background:#42556e;border:2px solid transparent;background-clip:content-box}
+body{margin:0;height:100dvh;display:flex;flex-direction:column;overflow:hidden;background:var(--bg);color:var(--text)}
+body [hidden]{display:none!important}
+button,input,select,textarea{font:inherit;color:var(--text);background:var(--surface-control);border:1px solid var(--line);border-radius:7px;transition:background-color .15s ease,border-color .15s ease,color .15s ease,opacity .15s ease}
+:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+a{color:var(--accent-text);text-decoration:none}
+a:hover{text-decoration:underline}
+button{cursor:pointer;padding:6px 11px;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+button:hover:not(:disabled){background:var(--surface-hover);border-color:var(--line-strong)}
+button:active:not(:disabled){transform:translateY(1px)}
+button:disabled{opacity:.48;cursor:not-allowed}
+button.primary{background:var(--accent-bg);border-color:var(--accent-bg);color:#fff;font-weight:600}
+button.primary:hover:not(:disabled){background:var(--accent-bg-hover);border-color:var(--accent-bg-hover)}
+input,select,textarea{padding:6px 9px;background:var(--surface-input);min-width:0}
+input:hover:not(:disabled),select:hover:not(:disabled),textarea:hover:not(:disabled){border-color:var(--line-strong)}
+input[type=checkbox]{width:15px;height:15px;padding:0;margin:0;accent-color:var(--accent);cursor:pointer}
+.icon{width:14px;height:14px;flex-shrink:0;display:inline-block}
+.icon-lg{width:17px;height:17px}
+
+header{height:48px;flex-shrink:0;background:var(--surface);border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 16px;gap:10px}
+.brand{display:flex;align-items:center;gap:9px;font-weight:600;font-size:15px;letter-spacing:-.01em}
+.brand-mark{width:28px;height:28px;border-radius:8px;background:var(--accent-soft);color:var(--accent);display:inline-grid;place-items:center;flex-shrink:0}
+.conn-badge{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:500;padding:2px 9px;border-radius:999px;background:var(--surface-tag);color:var(--muted-strong);border:1px solid transparent}
+.conn-badge::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.conn-badge.live{background:var(--ok-bg);color:var(--ok);border-color:rgba(52,211,153,.28)}
+.conn-badge.offline{background:var(--error-bg);color:var(--error);border-color:rgba(248,113,113,.3)}
+.head-controls{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.engine-label{font-size:12px;color:var(--muted);display:inline-flex;align-items:center;gap:6px}
+.token-pill{font-size:12px;padding:4px 9px;border-radius:7px;background:var(--surface-subtle);border:1px solid var(--line);color:var(--muted-strong);font-variant-numeric:tabular-nums}
+.token-pill.warn{color:var(--warning);border-color:rgba(251,191,36,.4);background:var(--warning-bg)}
+.token-pill.tripped{color:var(--error);border-color:rgba(248,113,113,.45);background:var(--error-bg)}
+.master-btn{font-size:12px;font-weight:600;padding:5px 11px;border-radius:999px;background:var(--surface-subtle);border:1px solid var(--line);color:var(--muted-strong)}
+.master-btn::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--muted)}
+.master-btn.on{background:var(--ok-bg);border-color:rgba(52,211,153,.4);color:var(--ok)}
+.master-btn.on::before{background:var(--ok)}
+.disabled-banner{padding:8px 16px;background:var(--surface-elevated);border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:12px;color:var(--muted-strong);flex-shrink:0}
+.disabled-banner-text{display:inline-flex;align-items:center;gap:8px}
+
+.notice-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 16px;font-size:12px;background:var(--error-bg);color:var(--error);border-bottom:1px solid rgba(248,113,113,.3);flex-shrink:0}
+.notice-bar.ok{background:var(--ok-bg);color:var(--ok);border-bottom-color:rgba(52,211,153,.3)}
+.notice-bar.info{background:var(--accent-soft);color:var(--accent-text);border-bottom-color:rgba(56,189,248,.3)}
+.notice-bar[hidden]{display:none}
+.notice-close{padding:4px;min-width:26px;min-height:26px;border:0;background:transparent;color:inherit;opacity:.8;border-radius:6px}
+.notice-close:hover{opacity:1;background:rgba(255,255,255,.08)}
+
+.switch-bar{padding:7px 16px;background:var(--surface-subtle);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex-shrink:0}
+.switch-bar .bar-label{font-size:12px;color:var(--muted);margin-right:2px;display:inline-flex;align-items:center;gap:5px}
+.feat-pill{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;font-size:12px;background:var(--surface);border:1px solid var(--line);cursor:pointer;user-select:none;color:var(--muted-strong);transition:background-color .15s ease,border-color .15s ease,color .15s ease}
+.feat-pill:hover{border-color:var(--line-strong)}
+.feat-pill.on{background:var(--accent-soft);border-color:rgba(56,189,248,.4);color:var(--accent-text)}
+.small-btn{font-size:12px;padding:4px 9px;border-radius:7px}
+
+.rooms-strip{padding:8px 16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:10px;flex-shrink:0;border-bottom:1px solid var(--line)}
+.room-card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:9px 12px;display:flex;flex-direction:column;gap:5px}
+.room-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.room-title{display:flex;align-items:center;gap:6px;font-weight:600;min-width:0;overflow:hidden}
+.room-host-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.slot-badge{background:var(--surface-tag);color:var(--accent-text);font-size:11px;padding:1px 6px;border-radius:5px;font-variant-numeric:tabular-nums}
+.plat-badge{background:var(--surface-tag);color:var(--muted-strong);font-size:11px;padding:1px 6px;border-radius:5px}
+.dot{font-size:11px;color:var(--muted);display:inline-flex;align-items:center;gap:4px}
+.dot::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.dot.online{color:var(--ok)}
+.room-meta{font-size:12px;color:var(--muted-strong);display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center}
+.room-meta-item{display:inline-flex;align-items:center;gap:5px}
+.seg-toggle{display:inline-flex;background:var(--surface-input);border:1px solid var(--line);border-radius:6px;padding:2px;gap:2px}
+.seg-toggle button{border:0;background:transparent;font-size:11px;padding:2px 8px;border-radius:4px;color:var(--muted)}
+.seg-toggle button.active{background:var(--accent-bg);color:#fff}
+
+.gen-panel{padding:10px 16px;background:var(--surface);border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:8px;flex-shrink:0}
+.scene-tabs{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.scene-tab{font-size:12px;padding:5px 11px;border-radius:7px;background:var(--surface-subtle);color:var(--muted-strong)}
+.scene-tab.active{background:var(--accent-soft);border-color:var(--accent);color:var(--accent-text);font-weight:600}
+.gen-form{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.gen-form label{display:flex;align-items:center;gap:5px;font-size:12px;color:var(--muted-strong)}
+.grow{flex:1 1 180px}
+.chips-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;color:var(--muted)}
+.talent-chip{font-size:11px;padding:3px 9px;border-radius:999px;background:var(--surface-subtle);color:var(--accent-text)}
+
+.queue-wrap{flex:1;min-height:0;display:flex;flex-direction:column;padding:10px 16px;gap:8px}
+.queue-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:var(--muted);flex-wrap:wrap}
+.queue-tabs{display:inline-flex;padding:3px;background:var(--surface-subtle);border:1px solid var(--line);border-radius:8px;gap:2px}
+.queue-tabs button{border:0;background:transparent;font-size:12px;padding:4px 10px;border-radius:6px;color:var(--muted)}
+.queue-tabs button.active{background:var(--accent-soft);color:var(--accent-text);font-weight:500}
+.queue-list{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding-right:2px}
+.draft-card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 13px;display:flex;flex-direction:column;gap:7px}
+.draft-card.vip{background:var(--gold-bg);border-color:var(--gold-line)}
+.draft-card.sent{opacity:.72}
+.draft-head{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:var(--muted);flex-wrap:wrap}
+.draft-tags{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.tag{padding:2px 8px;border-radius:5px;background:var(--surface-tag);color:var(--accent-text);font-size:11px;display:inline-flex;align-items:center;gap:4px}
+.tag.vip{background:#4c3814;color:var(--gold);font-weight:600}
+.draft-input{width:100%;font-size:14px;padding:7px 10px;background:var(--surface-input);border:1px solid var(--line)}
+.draft-warn{font-size:12px;color:var(--warning);display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.draft-info{font-size:12px;color:var(--accent-text);display:flex;align-items:center;gap:6px}
+.draft-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.target-checks{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:12px}
+.target-checks label{display:inline-flex;align-items:center;gap:5px;cursor:pointer}
+.unit-count{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+.unit-count.over{color:var(--error);font-weight:700}
+.delivery-row{font-size:12px;color:var(--muted-strong);display:flex;gap:12px;flex-wrap:wrap;padding-top:2px;border-top:1px solid var(--line)}
+.delivery-ok{color:var(--ok);display:inline-flex;align-items:center;gap:4px}
+.delivery-err{color:var(--error);display:inline-flex;align-items:center;gap:4px}
+.empty-box{text-align:center;padding:42px 20px;color:var(--muted);background:var(--surface);border:1px dashed var(--line);border-radius:10px}
+
+.quick-dock{padding:9px 16px;background:var(--surface-elevated);border-top:1px solid var(--line);display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex-shrink:0}
+.quick-dock-label{font-size:12px;color:var(--muted);display:inline-flex;align-items:center;gap:5px}
+.quick-dock input[type=text]{flex:1 1 220px}
+
+dialog{width:min(620px,94vw);max-height:86vh;padding:0;border:1px solid var(--line-strong);border-radius:14px;background:var(--surface);color:var(--text);box-shadow:0 24px 60px rgba(0,0,0,.55);overflow:hidden}
+dialog[open]{display:flex;flex-direction:column}
+dialog.wide{width:min(800px,96vw);max-height:90vh}
+dialog::backdrop{background:rgba(5,8,13,.72);backdrop-filter:blur(2px)}
+.dialog-head{padding:14px 18px;border-bottom:1px solid var(--line);background:var(--surface-elevated);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-shrink:0}
+.dialog-head h2{margin:0;font-size:16px;font-weight:600;display:inline-flex;align-items:center;gap:8px}
+.dialog-body{padding:16px 18px;overflow-y:auto;flex:1;min-height:0;display:grid;gap:12px}
+.dialog-foot{padding:12px 18px;border-top:1px solid var(--line);background:var(--surface-elevated);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;flex-shrink:0}
+dialog h3{margin:6px 0 4px;font-size:14px;color:var(--accent-text);display:inline-flex;align-items:center;gap:6px}
+.field-grid{display:grid;gap:9px}
+.field-grid-2{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:9px}
+.field-row{display:grid;gap:4px;font-size:12px;color:var(--muted-strong)}
+.field-inline{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px}
+.dlg-actions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.dlg-error{color:var(--error);font-size:12px;min-height:1.2em}
+.dlg-ok{color:var(--ok);font-size:12px;min-height:1.2em}
+.emoji-preset{display:flex;gap:5px;flex-wrap:wrap;margin-top:2px}
+.skill-item{padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface-subtle)}
+.skill-item pre{white-space:pre-wrap;font-size:12px;color:var(--muted-strong);margin:6px 0 0}
+.prov-tabs{display:flex;gap:6px;flex-wrap:wrap}
+.prov-pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:5px 10px;border-radius:8px;background:var(--surface-subtle);border:1px solid var(--line);color:var(--muted-strong)}
+.prov-pill.selected{background:var(--accent-soft);border-color:var(--accent);color:#fff;font-weight:600}
+.prov-dot{width:7px;height:7px;border-radius:50%;background:#64748b;display:inline-block}
+.prov-dot.ok{background:var(--ok)}
+.prov-dot.local{background:var(--accent)}
+.prov-card{padding:14px;border:1px solid var(--line);border-radius:10px;background:var(--surface-subtle);display:grid;gap:12px}
+.key-box{padding:10px 12px;border-radius:8px;background:var(--surface);border:1px solid var(--line);display:grid;gap:7px}
+.endpoint-hint{font-size:11px;color:var(--muted);font-family:ui-monospace,SFMono-Regular,Consolas,monospace;word-break:break-all}
+.model-picker{padding:10px;border-radius:8px;background:var(--surface);border:1px solid var(--line);display:grid;gap:8px}
+.model-grid{max-height:170px;overflow-y:auto;display:flex;flex-wrap:wrap;gap:6px}
+.model-item{font-size:11px;padding:3px 8px;border-radius:6px;background:var(--surface-subtle);border:1px solid var(--line);color:var(--text)}
+.model-item.active{border-color:var(--accent);background:var(--accent-soft);color:var(--accent-text)}
+
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{transition:none!important;animation:none!important}
+  button:active:not(:disabled){transform:none}
+}
+@media(max-width:760px){
+  header{height:auto;padding:8px 12px;flex-wrap:wrap}
+  .head-controls{width:100%}
+}
+@media(max-height:660px){
+  body{height:auto;min-height:100dvh;overflow-y:auto}
+  .queue-list{min-height:220px}
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <span class="brand-mark" aria-hidden="true">
+      <svg class="icon-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/><path d="M5 3v4M3 5h4"/></svg>
+    </span>
+    <span>直播助手 · AI 场控台</span>
+    <span id="conn-badge" class="conn-badge">连接中</span>
+  </div>
+  <div class="head-controls">
+    <button id="btn-ai-master" class="master-btn" type="button" title="每次启动默认关闭，避免后台调用模型；点击一键开启或关闭">模型生成：已关闭</button>
+    <label class="engine-label">
+      引擎
+      <select id="engine-select" aria-label="选择推理引擎">
+        <option value="local_startlux">本地 StartLux (0 Token · 轻量)</option>
+        <option value="cloud_llm">云端大模型 (多平台 / 统一 API)</option>
+      </select>
+    </label>
+    <select id="cloud-provider-select" aria-label="快速切换云端平台与模型" title="一键切换云端平台与已收藏模型" style="font-size:12px;max-width:250px" hidden></select>
+    <span id="token-pill" class="token-pill" title="本场云端大模型累计 Token / 熔断软上限">Token: 0 / 30000</span>
+    <button id="btn-vip-cfg" class="small-btn" type="button">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 7l4.5 5L12 5l5.5 7L22 7l-2 11H4L2 7z"/></svg>
+      <span>高牌阈值</span>
+    </button>
+    <button id="btn-skills" class="small-btn" type="button">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+      <span>Skills 库</span>
+    </button>
+    <button id="btn-ai-settings" class="small-btn" type="button">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      <span>模型与密钥</span>
+    </button>
+  </div>
+</header>
+<div id="notice-bar" class="notice-bar" role="status" aria-live="polite" hidden>
+  <span id="notice"></span>
+  <button id="notice-close" class="notice-close" type="button" aria-label="关闭提示">
+    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+  </button>
+</div>
+<div id="ai-disabled-banner" class="disabled-banner">
+  <span class="disabled-banner-text">
+    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg>
+    <span>当前已默认关闭「调用模型生成文案」（后台 0 模型调用、不自动触发高牌/周期生成；下方「快捷手写」仍可直接双房群发）。</span>
+  </span>
+  <button id="btn-enable-ai-banner" class="primary small-btn" type="button">
+    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+    <span>一键开启模型生成</span>
+  </button>
+</div>
+
+<section class="switch-bar" aria-label="功能分类独立开关">
+  <span class="bar-label">
+    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+    <span>分类开关：</span>
+  </span>
+  <div id="feature-switches" style="display:flex;gap:6px;flex-wrap:wrap"></div>
+</section>
+
+<section id="rooms-strip" class="rooms-strip" aria-label="已连接直播间管理"></section>
+
+<section class="gen-panel" aria-label="场景切换与手动生成">
+  <div class="scene-tabs" id="scene-tabs" role="tablist" aria-label="生成场景"></div>
+  <div class="gen-form" id="gen-form">
+    <select id="gen-src-select" aria-label="选择生成依据房间"></select>
+    <input id="gen-talent-input" class="grow" type="text" maxlength="32" placeholder="输入才艺名字，如：求佛（Enter 直接生成）">
+    <input id="gen-dedicate-input" type="text" maxlength="20" style="width:165px" placeholder="点播致谢人(选填)">
+    <input id="gen-hint-input" class="grow" type="text" maxlength="80" placeholder="选填本轮导播提示（如：刚跳完快节奏扇子舞 / 提醒大家点歌打在公屏）" hidden>
+    <button id="gen-submit-btn" class="primary" type="button">生成报幕文案</button>
+  </div>
+  <div class="chips-row" id="recent-talents-row" hidden></div>
+</section>
+
+<main class="queue-wrap">
+  <div class="queue-bar">
+    <div class="queue-tabs" role="tablist" aria-label="队列筛选">
+      <button id="qtab-pending" class="active" role="tab" aria-selected="true" type="button">待审核列表</button>
+      <button id="qtab-all" role="tab" aria-selected="false" type="button">全部记录（含已发/已忽略）</button>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <span id="queue-hint">人工核对或点击文案直接微调后，勾选目标直播间发送</span>
+      <button id="btn-clear-inactive" class="small-btn" type="button">清理已发/已忽略</button>
+    </div>
+  </div>
+  <div id="queue-list" class="queue-list" aria-live="polite"></div>
+</main>
+
+<footer class="quick-dock" aria-label="快捷自定义群发栏">
+  <span class="quick-dock-label">
+    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+    <span>快捷手写：</span>
+  </span>
+  <input id="quick-input" type="text" maxlength="80" placeholder="输入自定义场控文案（支持 {主播} 自动按房间替换主播名，Enter 发送）">
+  <div id="quick-targets" class="target-checks"></div>
+  <button id="quick-send" class="primary" type="button">
+    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+    <span>发送</span>
+  </button>
+</footer>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const token = location.hash.slice(1);
+let noticeTimer = null;
+let aiState = {
+  enabled: false,
+  config: {
+    engine: { mode: 'local_startlux', max_session_tokens: 30000, active_provider: 'tokenplus' },
+    features: { periodic_copy: true, vip_exclusive_reply: true, talent_intro: true, talent_stage_mc: true, talent_encore: true, lively_cohost: false, invisible_wingman: false },
+    vip_reply: { douyin_star_guardian: true, douyin_min_fan_level: 12, wechat_min_fan_level: 7, cooldown_seconds: 30 },
+    context: { include_speech: true, max_speech_lines: 3, include_high_score_chat: true, min_chat_score: 70, max_chat_lines: 3 },
+    rooms: {}
+  },
+  providers: [],
+  skills: [],
+  rooms: [],
+  queue: [],
+  usage: { total_tokens: 0, max_session_tokens: 30000, circuit_tripped: false },
+  engines: { local_startlux_installed: false, cloud_configured: false, active_provider: 'tokenplus', active_provider_name: 'TokenPlus', active_model: 'deepseek-chat', configured_provider_count: 0 }
+};
+
+const SVG_PATHS = {
+  sparkles: '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/><path d="M5 3v4M3 5h4"/>',
+  crown: '<path d="M2 7l4.5 5L12 5l5.5 7L22 7l-2 11H4L2 7z"/>',
+  clock: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
+  music: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
+  mic: '<path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/>',
+  award: '<circle cx="12" cy="8" r="7"/><polyline points="8.21 13.89 7 23 12 20 17 23 15.79 13.88"/>',
+  shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
+  refresh: '<polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>',
+  alert: '<path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>',
+  send: '<line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/>',
+  check: '<polyline points="20 6 9 17 4 12"/>',
+  x: '<path d="M18 6L6 18M6 6l12 12"/>',
+  info: '<circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>',
+  lock: '<rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+  star: '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>',
+  plug: '<path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/>',
+  save: '<path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/>',
+  book: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>',
+  external: '<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/>'
+};
+function svgIcon(name, cls = 'icon') {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('class', cls);
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '1.8');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.innerHTML = SVG_PATHS[name] || '';
+  return svg;
+}
+
+function setNotice(msg, kind = 'error') {
+  clearTimeout(noticeTimer);
+  const bar = $('notice-bar'), txt = $('notice');
+  if (!msg) { txt.textContent = ''; bar.hidden = true; return; }
+  txt.textContent = msg;
+  bar.className = 'notice-bar' + (kind === 'ok' ? ' ok' : kind === 'info' ? ' info' : '');
+  bar.hidden = false;
+  if (kind !== 'error') {
+    noticeTimer = setTimeout(() => { if (txt.textContent === msg) setNotice(''); }, 4000);
+  }
+}
+$('notice-close').onclick = () => setNotice('');
+
+function wireTablist(container) {
+  if (!container || container.dataset.tablistWired) return;
+  container.dataset.tablistWired = '1';
+  container.addEventListener('keydown', e => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight' && e.key !== 'Home' && e.key !== 'End') return;
+    const tabs = [...container.querySelectorAll('[role="tab"]:not(:disabled)')];
+    const idx = tabs.indexOf(document.activeElement);
+    if (idx === -1 || !tabs.length) return;
+    e.preventDefault();
+    const nextIdx = e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : (idx + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+    tabs[nextIdx].focus();
+    tabs[nextIdx].click();
+  });
+}
+function wireDialogLifecycle(dlg, opener) {
+  dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
+  dlg.addEventListener('close', () => { dlg.remove(); opener?.focus?.(); });
+}
+
+function makeDialogHeader(titleText, iconName, dlg) {
+  const head = el('div', undefined, 'dialog-head');
+  const h2 = el('h2');
+  if (iconName) h2.append(svgIcon(iconName, 'icon-lg'));
+  h2.append(document.createTextNode(titleText));
+  const closeBtn = el('button', undefined, 'notice-close');
+  closeBtn.type = 'button';
+  closeBtn.setAttribute('aria-label', '关闭');
+  closeBtn.append(svgIcon('x'));
+  closeBtn.onclick = () => dlg.close();
+  head.append(h2, closeBtn);
+  return head;
+}
+
+const FEATURE_DEFS = [
+  { key: 'periodic_copy', label: '周期文案(X秒+Y条)', icon: 'clock', skill: 'periodic-ops' },
+  { key: 'vip_exclusive_reply', label: '高牌/星守护专属', icon: 'crown', skill: null },
+  { key: 'talent_intro', label: '才艺报幕', icon: 'music', skill: 'talent-intro' },
+  { key: 'talent_stage_mc', label: '才艺串场', icon: 'mic', skill: 'talent-stage-mc' },
+  { key: 'talent_encore', label: '才艺谢幕', icon: 'award', skill: 'talent-encore-host' },
+  { key: 'lively_cohost', label: '活泼搭档', icon: 'sparkles', skill: 'lively-cohost' },
+  { key: 'invisible_wingman', label: '隐形场控', icon: 'shield', skill: 'invisible-wingman' }
+];
+
+const MANUAL_SCENES = [
+  { id: 'talent-intro', feat: 'talent_intro', label: '才艺报幕', icon: 'music' },
+  { id: 'talent-stage-mc', feat: 'talent_stage_mc', label: '才艺串场主持', icon: 'mic' },
+  { id: 'talent-encore-host', feat: 'talent_encore', label: '才艺收尾谢幕', icon: 'award' },
+  { id: 'lively-cohost', feat: 'lively_cohost', label: '活泼暖场搭档', icon: 'sparkles' },
+  { id: 'invisible-wingman', feat: 'invisible_wingman', label: '隐形场控托底', icon: 'shield' },
+  { id: 'periodic-ops', feat: 'periodic_copy', label: '周期控场词(手动刷一条)', icon: 'clock' }
+];
+
+let activeScene = 'talent-intro';
+let selectedSource = '';
+let queueFilter = 'pending';
+let generating = false;
+const draftEdits = new Map();
+const draftSelections = new Map();
+let quickSelectedRooms = new Set();
+let formValues = { talent: '', dedicate: '', hint: '' };
+let lastFeatureSig = '';
+let lastRoomsSig = '';
+let lastTabsSig = '';
+let lastSrcOptsSig = '';
+let lastChipsSig = '';
+let lastQueueSig = '';
+let lastQuickSig = '';
+let lastCloudSelSig = '';
+
+function el(tag, text, cls) {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;
+  if (cls) node.className = cls;
+  return node;
+}
+
+async function api(path, body) {
+  const res = await fetch('/api/' + path, {
+    method: body ? 'POST' : 'GET',
+    headers: { Authorization: 'Bearer ' + token, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    ...(body ? { body: JSON.stringify(body) } : {})
+  });
+  const data = await res.json();
+  if (!res.ok) throw Error(data.error || '请求失败');
+  return data;
+}
+
+function measureUnits(text, platform) {
+  if (platform === 'douyin') {
+    let u = 0;
+    for (let i = 0; i < text.length; i++) u++;
+    return u;
+  }
+  return Array.from(text).length;
+}
+
+function resolveHostForRoom(room) {
+  return room?.ai_profile?.host_nickname?.trim() || room?.anchor_name?.trim() || '主播';
+}
+
+function renderTextForRoom(rawText, room) {
+  return rawText.replace(/\{主播\}/g, resolveHostForRoom(room)).replace(/\s+/g, ' ').trim();
+}
+
+function detectCrossRoomHostConflict(rawText, checkedIds) {
+  if (checkedIds.size === 0 || rawText.includes('{主播}')) return null;
+  for (const sourceRoom of aiState.rooms) {
+    const host = sourceRoom.ai_profile?.host_nickname?.trim() || sourceRoom.anchor_name?.trim();
+    if (!host || host.length < 2 || host === '主播') continue;
+    if (rawText.includes(host)) {
+      for (const targetId of checkedIds) {
+        if (targetId !== sourceRoom.id) {
+          const targetRoom = aiState.rooms.find(r => r.id === targetId);
+          if (targetRoom && resolveHostForRoom(targetRoom) !== host) {
+            return { host, fromLabel: roomDisplayName(sourceRoom) };
+          }
+        }
+      }
+    }
+  }
+  return null;
+}
+
+function roomDisplayName(room, idx) {
+  const prefix = idx !== undefined ? String(idx + 1).padStart(2, '0') + ' ' : '';
+  const name = room.ai_profile?.host_nickname?.trim() || room.anchor_name || room.label || '直播间';
+  return prefix + (room.platform === 'douyin' ? '抖音·' : '视频号·') + name;
+}
+
+function applyState(next) {
+  aiState = next;
+  if (aiState.rooms.length && !selectedSource) {
+    const paramRoom = new URLSearchParams(location.search).get('room');
+    selectedSource = aiState.rooms.find(r => r.id === paramRoom)?.id || aiState.rooms[0].id;
+  } else if (selectedSource && selectedSource !== '__universal__' && !aiState.rooms.some(r => r.id === selectedSource)) {
+    selectedSource = aiState.rooms[0]?.id || '__universal__';
+  }
+  if (quickSelectedRooms.size === 0 && aiState.rooms.length) {
+    quickSelectedRooms.add(aiState.rooms[0].id);
+  }
+  const enabledScenes = MANUAL_SCENES.filter(s => aiState.config.features[s.feat]);
+  if (enabledScenes.length && !enabledScenes.some(s => s.id === activeScene)) {
+    activeScene = enabledScenes[0].id;
+  }
+  renderAll();
+}
+
+function renderCloudQuickSelect() {
+  const cpSel = $('cloud-provider-select');
+  if (!cpSel) return;
+  const provs = Array.isArray(aiState.providers) ? aiState.providers : [];
+  if (!provs.length) {
+    cpSel.hidden = true;
+    return;
+  }
+  cpSel.hidden = aiState.config.engine.mode !== 'cloud_llm' && !(aiState.engines?.configured_provider_count > 0);
+  const activeId = aiState.engines?.active_provider || aiState.config.engine.active_provider || provs[0].id;
+  const activeProv = provs.find(p => p.id === activeId) || provs[0];
+  const entries = [];
+  for (const p of provs) {
+    if (!p.ready && p.id !== activeId) continue;
+    const statusLabel = p.configured ? '[已配密钥]' : (!p.requires_key ? '[本机]' : '[未配密钥]');
+    const shortName = p.name.replace(/\s*\(.*?\)/g, '');
+    const models = [p.model, ...(p.saved_models || [])].filter((m, idx, arr) => m && arr.indexOf(m) === idx);
+    for (const m of models) {
+      entries.push([`${p.id}::${m}`, `${statusLabel} ${shortName} · ${m}`]);
+    }
+  }
+  const desiredVal = `${activeProv.id}::${activeProv.model}`;
+  const sig = JSON.stringify([entries, desiredVal]);
+  if (lastCloudSelSig !== sig && document.activeElement !== cpSel) {
+    lastCloudSelSig = sig;
+    cpSel.replaceChildren();
+    for (const [val, label] of entries) {
+      const opt = el('option', label);
+      opt.value = val;
+      cpSel.append(opt);
+    }
+    const cfgOpt = el('option', '管理平台密钥与模型…');
+    cfgOpt.value = '__open_settings__';
+    cpSel.append(cfgOpt);
+  }
+  if (document.activeElement !== cpSel && cpSel.value !== desiredVal) {
+    cpSel.value = desiredVal;
+  }
+}
+
+function renderAll() {
+  const masterOn = aiState.enabled === true;
+  const masterBtn = $('btn-ai-master');
+  if (masterBtn) {
+    masterBtn.className = 'master-btn' + (masterOn ? ' on' : '');
+    masterBtn.textContent = masterOn ? '模型生成：运行中' : '模型生成：已关闭';
+    masterBtn.setAttribute('aria-pressed', String(masterOn));
+  }
+  const disBanner = $('ai-disabled-banner');
+  if (disBanner) disBanner.hidden = masterOn;
+
+  const engSel = $('engine-select');
+  if (document.activeElement !== engSel && engSel.value !== aiState.config.engine.mode) {
+    engSel.value = aiState.config.engine.mode;
+  }
+  renderCloudQuickSelect();
+  const u = aiState.usage || {};
+  const pill = $('token-pill');
+  pill.textContent = `Token: ${u.total_tokens || 0} / ${u.max_session_tokens || 30000}`;
+  pill.className = 'token-pill' + (u.circuit_tripped ? ' tripped' : (u.total_tokens >= (u.max_session_tokens || 30000) * 0.8 ? ' warn' : ''));
+  if (aiState.last_notice) setNotice(aiState.last_notice, 'error');
+
+  renderFeatureSwitches();
+  renderRoomsStrip();
+  renderGenerator();
+  renderQueue();
+  renderQuickDock();
+}
+
+function renderFeatureSwitches() {
+  const sig = JSON.stringify(aiState.config.features);
+  if (lastFeatureSig === sig) return;
+  lastFeatureSig = sig;
+  const wrap = $('feature-switches');
+  wrap.replaceChildren();
+  for (const def of FEATURE_DEFS) {
+    const on = !!aiState.config.features[def.key];
+    const label = el('label', undefined, 'feat-pill' + (on ? ' on' : ''));
+    const cb = el('input'); cb.type = 'checkbox'; cb.checked = on;
+    cb.onchange = async () => {
+      try {
+        const res = await api('ai/settings', { features: { [def.key]: cb.checked } });
+        applyState(res);
+      } catch (e) { setNotice(e.message, 'error'); cb.checked = on; }
+    };
+    label.append(cb, svgIcon(def.icon), document.createTextNode(def.label));
+    wrap.append(label);
+  }
+}
+
+function renderRoomsStrip() {
+  const sig = JSON.stringify([
+    aiState.config.vip_reply,
+    aiState.userscript_install_url,
+    aiState.rooms.slice(0, 4).map(r => [
+      r.id, r.room_key, r.label, r.platform, resolveHostForRoom(r),
+      (r.control?.connected_pages || 0) > 0,
+      r.control?.client_outdated, r.control?.script_update_available,
+      r.ai_profile, r.effective_vip, r.timed_summary
+    ])
+  ]);
+  if (lastRoomsSig === sig) return;
+  lastRoomsSig = sig;
+  const strip = $('rooms-strip');
+  strip.replaceChildren();
+  if (!aiState.rooms.length) {
+    const empty = el('div', '暂未检测到已连接直播间。打开抖音或视频号直播页后会自动出现在此处。', 'room-card');
+    empty.style.color = 'var(--muted)';
+    strip.append(empty);
+    return;
+  }
+  aiState.rooms.slice(0, 4).forEach((room, idx) => {
+    const card = el('div', undefined, 'room-card');
+    const top = el('div', undefined, 'room-top');
+    const title = el('div', undefined, 'room-title');
+    const connected = (room.control?.connected_pages || 0) > 0;
+    title.append(
+      el('span', String(idx + 1).padStart(2, '0'), 'slot-badge'),
+      el('span', room.platform === 'douyin' ? '抖音' : '视频号', 'plat-badge'),
+      el('span', resolveHostForRoom(room), 'room-host-name'),
+      el('span', connected ? '已连接' : '未连接', 'dot' + (connected ? ' online' : ''))
+    );
+    const rightBtns = el('div', undefined, 'head-controls');
+    if (room.platform === 'douyin' && aiState.userscript_install_url && (room.control?.client_outdated || room.control?.script_update_available)) {
+      const upLink = el('a', undefined, 'small-btn');
+      upLink.href = aiState.userscript_install_url;
+      upLink.target = '_blank';
+      upLink.rel = 'noreferrer';
+      upLink.style.border = '1px solid var(--line)';
+      upLink.style.color = room.control?.client_outdated ? 'var(--warning)' : 'var(--accent-text)';
+      upLink.append(svgIcon(room.control?.client_outdated ? 'alert' : 'refresh'), document.createTextNode(room.control?.client_outdated ? '更新抖音脚本' : '升级脚本'));
+      rightBtns.append(upLink);
+    }
+    const cfgBtn = el('button', undefined, 'small-btn');
+    cfgBtn.type = 'button';
+    cfgBtn.append(svgIcon('settings'), document.createTextNode('房间配置'));
+    cfgBtn.onclick = () => openRoomProfileDialog(room);
+    rightBtns.append(cfgBtn);
+    top.append(title, rightBtns);
+
+    const p = room.ai_profile || {};
+    const vip = room.effective_vip || aiState.config.vip_reply;
+    const ts = room.timed_summary || {};
+    const intervalSec = ts.enabled ? ts.interval_seconds : (p.periodic_interval_seconds || 180);
+    const minCom = ts.enabled ? ts.min_comments : (p.periodic_min_comments ?? 5);
+
+    const meta = el('div', undefined, 'room-meta');
+    meta.append(
+      el('span', `才艺: ${p.talent_type || '唱歌'}`),
+      el('span', `称呼: ${p.audience_call || '直播间家人们'}`),
+      el('span', `表情: ${(p.favorite_emojis || []).join('') || '无'}`)
+    );
+
+    const rulesRow = el('div', undefined, 'room-meta');
+    const periodicBox = el('span', undefined, 'room-meta-item');
+    periodicBox.append(svgIcon('clock'), document.createTextNode(`每${intervalSec}s+${minCom}条`));
+    const seg = el('span', undefined, 'seg-toggle');
+    for (const [mVal, mLabel] of [['fixed', '固定'], ['ai', 'AI']]) {
+      const b = el('button', mLabel, (p.periodic_mode || 'fixed') === mVal ? 'active' : '');
+      b.type = 'button';
+      b.setAttribute('aria-pressed', String((p.periodic_mode || 'fixed') === mVal));
+      b.onclick = async () => {
+        if ((p.periodic_mode || 'fixed') === mVal) return;
+        try {
+          const res = await api('ai/room-profile', { room_key: room.room_key, profile: { last_label: room.label || '', periodic_mode: mVal } });
+          applyState(res);
+        } catch (e) { setNotice(e.message, 'error'); }
+      };
+      seg.append(b);
+    }
+    periodicBox.append(seg);
+    const vipSpan = el('span', undefined, 'room-meta-item');
+    vipSpan.append(svgIcon('crown'), document.createTextNode(room.platform === 'douyin'
+      ? `高牌: ${vip.douyin_star_guardian ? '星守护/' : ''}≥${vip.douyin_min_fan_level}级 (${vip.cooldown_seconds}s)`
+      : `高牌: ≥${vip.wechat_min_fan_level}级 (${vip.cooldown_seconds}s)`));
+    rulesRow.append(periodicBox, vipSpan);
+    card.append(top, meta, rulesRow);
+    strip.append(card);
+  });
+}
+
+async function submitGeneratorForm() {
+  if (generating) return;
+  if (activeScene === 'talent-intro') {
+    await triggerManualGenerate({ talent_name: $('gen-talent-input').value, dedicate_to: $('gen-dedicate-input').value });
+  } else {
+    await triggerManualGenerate({ user_hint: $('gen-hint-input').value });
+  }
+}
+
+function renderGenerator() {
+  const tabs = $('scene-tabs');
+  const form = $('gen-form');
+  const chipsRow = $('recent-talents-row');
+  const srcSelect = $('gen-src-select');
+  const talentInput = $('gen-talent-input');
+  const dedInput = $('gen-dedicate-input');
+  const hintInput = $('gen-hint-input');
+  const genBtn = $('gen-submit-btn');
+
+  const enabledScenes = MANUAL_SCENES.filter(s => aiState.config.features[s.feat]);
+  const tabsSig = JSON.stringify([activeScene, enabledScenes.map(s => s.id)]);
+  if (lastTabsSig !== tabsSig) {
+    lastTabsSig = tabsSig;
+    tabs.replaceChildren();
+    if (!enabledScenes.length) {
+      tabs.append(el('span', '上方主动生成场景开关均已关闭（当前仅被动监听或零消耗状态）', 'bar-label'));
+    } else {
+      for (const s of enabledScenes) {
+        const b = el('button', undefined, 'scene-tab' + (activeScene === s.id ? ' active' : ''));
+        b.type = 'button';
+        b.setAttribute('role', 'tab');
+        b.setAttribute('aria-selected', String(activeScene === s.id));
+        b.append(svgIcon(s.icon), document.createTextNode(s.label));
+        b.onclick = () => { activeScene = s.id; renderGenerator(); };
+        tabs.append(b);
+      }
+    }
+  }
+
+  if (!enabledScenes.length) {
+    form.hidden = true;
+    chipsRow.hidden = true;
+    return;
+  }
+  form.hidden = false;
+
+  const srcOpts = aiState.rooms.map((r, idx) => [r.id, '依据 ' + roomDisplayName(r, idx)]);
+  const srcOptsSig = JSON.stringify(srcOpts);
+  if (lastSrcOptsSig !== srcOptsSig && document.activeElement !== srcSelect) {
+    lastSrcOptsSig = srcOptsSig;
+    srcSelect.replaceChildren();
+    for (const [val, label] of srcOpts) {
+      const opt = el('option', label);
+      opt.value = val;
+      srcSelect.append(opt);
+    }
+    const uniOpt = el('option', '双房通用控场词（自动用 {主播} 变量）');
+    uniOpt.value = '__universal__';
+    srcSelect.append(uniOpt);
+  }
+  const desiredSrc = selectedSource || (aiState.rooms[0]?.id || '__universal__');
+  if (document.activeElement !== srcSelect && srcSelect.value !== desiredSrc) {
+    srcSelect.value = desiredSrc;
+  }
+
+  const isIntro = activeScene === 'talent-intro';
+  const masterOn = aiState.enabled !== false;
+  talentInput.hidden = !isIntro;
+  dedInput.hidden = !isIntro;
+  hintInput.hidden = isIntro;
+  genBtn.disabled = generating || !masterOn;
+  genBtn.setAttribute('aria-busy', String(generating));
+  genBtn.replaceChildren();
+  genBtn.append(svgIcon(masterOn ? 'sparkles' : 'plug'), document.createTextNode(!masterOn ? '请先开启模型生成' : (generating ? '生成中…' : (isIntro ? '生成报幕文案' : '生成候选进列表'))));
+
+  const activeRoom = aiState.rooms.find(r => r.id === (srcSelect.value || desiredSrc));
+  const recents = isIntro ? (activeRoom?.ai_profile?.recent_talents || []) : [];
+  const chipsSig = JSON.stringify([isIntro, recents]);
+  if (lastChipsSig !== chipsSig) {
+    lastChipsSig = chipsSig;
+    chipsRow.replaceChildren();
+    if (recents.length) {
+      chipsRow.hidden = false;
+      chipsRow.append(el('span', '常演快捷：'));
+      for (const name of recents) {
+        const chip = el('button', name, 'talent-chip');
+        chip.type = 'button';
+        chip.onclick = () => {
+          formValues.talent = name;
+          talentInput.value = name;
+          void submitGeneratorForm();
+        };
+        chipsRow.append(chip);
+      }
+    } else {
+      chipsRow.hidden = true;
+    }
+  }
+}
+
+async function triggerManualGenerate(extra) {
+  generating = true;
+  setNotice('');
+  renderGenerator();
+  try {
+    const universal = selectedSource === '__universal__' || !selectedSource;
+    const res = await api('ai/generate', {
+      skill_id: activeScene,
+      universal,
+      room_id: universal ? null : selectedSource,
+      ...extra
+    });
+    applyState(res.state);
+  } catch (e) {
+    setNotice(e.message, 'error');
+  } finally {
+    generating = false;
+    renderGenerator();
+  }
+}
+
+function defaultCheckedRoomsForDraft(item) {
+  if (!draftSelections.has(item.id)) {
+    const set = new Set();
+    if (item.universal_multi_room) {
+      for (const r of aiState.rooms) if ((r.control?.connected_pages || 0) > 0) set.add(r.id);
+      if (set.size === 0 && aiState.rooms[0]) set.add(aiState.rooms[0].id);
+    } else if (item.source_room_id && aiState.rooms.some(r => r.id === item.source_room_id)) {
+      set.add(item.source_room_id);
+    } else if (aiState.rooms[0]) {
+      set.add(aiState.rooms[0].id);
+    }
+    draftSelections.set(item.id, set);
+  }
+  const current = draftSelections.get(item.id);
+  for (const id of [...current]) {
+    if (!aiState.rooms.some(r => r.id === id)) current.delete(id);
+  }
+  return current;
+}
+
+function hasFailedDelivery(item) {
+  return Object.values(item.deliveries || {}).some(d => !!d?.error);
+}
+
+function isDraftPendingReview(item) {
+  return !item.dismissed && (item.sent_count === 0 || hasFailedDelivery(item));
+}
+
+function summarizeSendFailures(results) {
+  if (!results || typeof results !== 'object') return '';
+  const failed = [];
+  for (const [rid, info] of Object.entries(results)) {
+    if (!info?.ok) {
+      const idx = aiState.rooms.findIndex(r => r.id === rid);
+      const name = idx >= 0 ? roomDisplayName(aiState.rooms[idx], idx) : rid;
+      failed.push(`${name}（${info?.error || '发送失败'}）`);
+    }
+  }
+  return failed.length ? `部分或全部直播间未能发送：${failed.join('；')}` : '';
+}
+
+const FILL_REASON_HINTS = {
+  page_hidden: '直播页在后台标签或被遮挡（请切回直播页或升级抖音脚本）',
+  input_not_found: '未找到公屏评论框（请确认已登录并展开聊天区）',
+  input_busy: '直播页评论框内已有手写草稿',
+  input_disabled: '当前直播间已禁言或关闭评论',
+  send_disabled: '发送按钮不可点击',
+  send_not_found: '未找到发送按钮',
+  ttl_expired: '等待直播页输入框超时（请检查直播页是否切在后台）'
+};
+
+function renderQueue() {
+  $('qtab-pending').classList.toggle('active', queueFilter === 'pending');
+  $('qtab-pending').setAttribute('aria-selected', String(queueFilter === 'pending'));
+  $('qtab-all').classList.toggle('active', queueFilter === 'all');
+  $('qtab-all').setAttribute('aria-selected', String(queueFilter === 'all'));
+  const pendingCount = aiState.queue.filter(isDraftPendingReview).length;
+  $('qtab-pending').textContent = `待审核列表 (${pendingCount})`;
+
+  const list = $('queue-list');
+  const focusedDraftId = document.activeElement?.dataset?.draftInputId;
+  if (focusedDraftId) return;
+
+  const items = aiState.queue.filter(i => queueFilter === 'all' || isDraftPendingReview(i));
+  const queueSig = JSON.stringify([
+    queueFilter,
+    items,
+    aiState.rooms.map(r => [r.id, r.platform, resolveHostForRoom(r), r.unit_limit, r.control?.manual_message, (r.control?.connected_pages || 0) > 0])
+  ]);
+  if (lastQueueSig === queueSig) return;
+  lastQueueSig = queueSig;
+
+  list.replaceChildren();
+  if (!items.length) {
+    list.append(el('div', queueFilter === 'pending'
+      ? '暂无待审核文案。可在上方输入才艺名或点击「生成候选」，开启高牌专属/周期 AI 后达标也会自动补充到这里。'
+      : '暂无历史生成记录。', 'empty-box'));
+    return;
+  }
+
+  for (const item of items) {
+    const partialFailed = hasFailedDelivery(item);
+    const card = el('div', undefined, 'draft-card' + (item.priority_vip ? ' vip' : '') + ((item.sent_count > 0 && !partialFailed) || item.dismissed ? ' sent' : ''));
+    const head = el('div', undefined, 'draft-head');
+    const tags = el('div', undefined, 'draft-tags');
+    if (item.priority_vip) {
+      const vipTag = el('span', undefined, 'tag vip');
+      vipTag.append(svgIcon('crown'), document.createTextNode('高牌专属'));
+      tags.append(vipTag);
+    }
+    tags.append(
+      el('span', item.skill_name, 'tag'),
+      el('span', item.angle, 'tag'),
+      el('span', item.source_label || '通用', 'tag')
+    );
+    const timeStr = new Date(item.created_at_ms).toLocaleTimeString('zh-CN', { hour12: false });
+    head.append(tags, el('span', `#${item.seq} · ${timeStr} · ${item.engine_used}`));
+    card.append(head);
+
+    if (item.trigger_summary) {
+      card.append(el('div', item.trigger_summary, 'draft-info'));
+    }
+
+    const currentText = draftEdits.has(item.id) ? draftEdits.get(item.id) : item.text;
+    const input = el('input', undefined, 'draft-input');
+    input.type = 'text';
+    input.maxLength = 80;
+    input.value = currentText;
+    input.dataset.draftInputId = item.id;
+    input.setAttribute('aria-label', '编辑候选文案');
+
+    const checkedIds = defaultCheckedRoomsForDraft(item);
+    const dynamicBox = el('div');
+    const foot = el('div', undefined, 'draft-foot');
+    const checksWrap = el('div', undefined, 'target-checks');
+    const actionsWrap = el('div', undefined, 'head-controls');
+
+    const sendBtn = el('button', undefined, 'primary');
+    sendBtn.type = 'button';
+    const setSendLabel = (lbl, iconName) => {
+      sendBtn.replaceChildren();
+      if (iconName) sendBtn.append(svgIcon(iconName));
+      sendBtn.append(document.createTextNode(lbl));
+    };
+    const defaultSendText = partialFailed ? '重试未发房间' : (item.sent_count > 0 ? '再次发送' : '确认发送');
+    setSendLabel(defaultSendText, partialFailed ? 'refresh' : 'send');
+
+    const refreshDynamic = () => {
+      const val = input.value;
+      dynamicBox.replaceChildren();
+      checksWrap.replaceChildren();
+      let anyOverLimit = false;
+
+      if (val.includes('{主播}') && aiState.rooms.length) {
+        const previews = aiState.rooms.slice(0, 2).map((r, idx) => `${String(idx + 1).padStart(2, '0')}→「${resolveHostForRoom(r)}」`).join('，');
+        const info = el('div', undefined, 'draft-info');
+        info.append(svgIcon('info'), document.createTextNode(`含 {主播} 变量：发送时自动按房间替换（${previews}）`));
+        dynamicBox.append(info);
+      }
+
+      const conflict = detectCrossRoomHostConflict(val, checkedIds);
+      if (conflict) {
+        const warn = el('div', undefined, 'draft-warn');
+        warn.append(svgIcon('alert'), document.createTextNode(`跨房提醒：检测到「${conflict.fromLabel}」专属称呼「${conflict.host}」`));
+        const convertBtn = el('button', '一键转为 {主播} 变量', 'small-btn');
+        convertBtn.type = 'button';
+        convertBtn.onclick = () => {
+          const replaced = val.split(conflict.host).join('{主播}');
+          input.value = replaced;
+          draftEdits.set(item.id, replaced);
+          void api('ai/queue', { action: 'edit', draft_id: item.id, text: replaced }).catch(() => {});
+          refreshDynamic();
+        };
+        warn.append(convertBtn);
+        dynamicBox.append(warn);
+      }
+
+      checksWrap.append(el('span', '发送至:'));
+      aiState.rooms.forEach((room, idx) => {
+        const lb = el('label');
+        const cb = el('input');
+        cb.type = 'checkbox';
+        cb.checked = checkedIds.has(room.id);
+        cb.onchange = () => {
+          if (cb.checked) checkedIds.add(room.id); else checkedIds.delete(room.id);
+          refreshDynamic();
+        };
+        const rendered = renderTextForRoom(val, room);
+        const units = measureUnits(rendered, room.platform);
+        const limit = room.unit_limit || (room.platform === 'douyin' ? 50 : 80);
+        if (cb.checked && units > limit) anyOverLimit = true;
+        const unitSpan = el('span', `(${units}/${limit})`, 'unit-count' + (units > limit ? ' over' : ''));
+        lb.append(cb, document.createTextNode(roomDisplayName(room, idx) + ' '), unitSpan);
+        checksWrap.append(lb);
+      });
+      if (aiState.rooms.length > 1) {
+        const allBtn = el('button', '全选双房', 'small-btn');
+        allBtn.type = 'button';
+        allBtn.onclick = () => {
+          aiState.rooms.forEach(r => checkedIds.add(r.id));
+          refreshDynamic();
+        };
+        checksWrap.append(allBtn);
+      }
+      sendBtn.disabled = checkedIds.size === 0 || !val.trim() || anyOverLimit;
+    };
+
+    input.oninput = () => {
+      draftEdits.set(item.id, input.value);
+      refreshDynamic();
+    };
+    input.onblur = () => {
+      const val = input.value.trim();
+      if (val && val !== item.text) {
+        void api('ai/queue', { action: 'edit', draft_id: item.id, text: val }).catch(() => {});
+      }
+      setTimeout(() => {
+        if (!document.activeElement?.dataset?.draftInputId) renderQueue();
+      }, 0);
+    };
+
+    const copyBtn = el('button', '复制', 'small-btn');
+    copyBtn.type = 'button';
+    copyBtn.onclick = async () => {
+      const firstRoom = aiState.rooms.find(r => checkedIds.has(r.id)) || aiState.rooms[0];
+      const txt = firstRoom ? renderTextForRoom(input.value, firstRoom) : input.value;
+      try {
+        await navigator.clipboard.writeText(txt);
+        copyBtn.textContent = '已复制';
+        setTimeout(() => { if (copyBtn.isConnected) copyBtn.textContent = '复制'; }, 2000);
+      } catch (_) {}
+    };
+
+    const dismissBtn = el('button', '忽略', 'small-btn');
+    dismissBtn.type = 'button';
+    dismissBtn.onclick = async () => {
+      try { applyState(await api('ai/queue', { action: 'dismiss', draft_id: item.id })); }
+      catch (e) { setNotice(e.message, 'error'); }
+    };
+
+    sendBtn.onclick = async () => {
+      if (sendBtn.disabled) return;
+      sendBtn.disabled = true;
+      setSendLabel('发送中…');
+      setNotice('');
+      try {
+        const res = await api('ai/send', {
+          draft_id: item.id,
+          text: input.value,
+          room_ids: [...checkedIds]
+        });
+        const failMsg = summarizeSendFailures(res.results);
+        if (failMsg && res.results) {
+          const retrySet = new Set();
+          for (const [rid, info] of Object.entries(res.results)) {
+            if (!info?.ok) retrySet.add(rid);
+          }
+          if (retrySet.size) draftSelections.set(item.id, retrySet);
+        } else {
+          draftEdits.delete(item.id);
+        }
+        applyState(res.state);
+        if (failMsg) setNotice(failMsg, 'error');
+      } catch (e) {
+        setNotice(e.message, 'error');
+        sendBtn.disabled = false;
+        setSendLabel(defaultSendText, partialFailed ? 'refresh' : 'send');
+      }
+    };
+
+    refreshDynamic();
+    actionsWrap.append(copyBtn);
+    if (!item.dismissed) actionsWrap.append(dismissBtn);
+    actionsWrap.append(sendBtn);
+    foot.append(checksWrap, actionsWrap);
+    card.append(input, dynamicBox, foot);
+
+    const deliveryKeys = Object.keys(item.deliveries || {});
+    if (deliveryKeys.length) {
+      const dRow = el('div', undefined, 'delivery-row');
+      for (const rId of deliveryKeys) {
+        const d = item.deliveries[rId];
+        const rIdx = aiState.rooms.findIndex(r => r.id === rId);
+        const rObj = rIdx >= 0 ? aiState.rooms[rIdx] : null;
+        const rName = rObj ? roomDisplayName(rObj, rIdx) : rId;
+        const rawLive = rObj?.control?.manual_message;
+        const liveState = (!d.action_id || !rawLive?.action_id || rawLive.action_id === d.action_id) ? rawLive : null;
+        const st = liveState?.state;
+        const reasonHint = liveState?.reason && FILL_REASON_HINTS[liveState.reason] ? `（${FILL_REASON_HINTS[liveState.reason]}）` : '';
+        const stateNames = {
+          queued: '等待直播页输入框就绪…',
+          issued: '正在交给直播页…',
+          submitted: '已提交到直播页',
+          echo_confirmed: '直播间已确认发出',
+          unknown: '结果未确认，请看直播页',
+          rejected: '直播页未能发送' + reasonHint,
+          expired: '等待直播页超时未发' + (reasonHint || '（请确认直播页未最小化或升级抖音脚本）'),
+          cancelled: '发送已取消'
+        };
+        const isLiveErr = st === 'rejected' || st === 'expired' || st === 'cancelled';
+        const text = d.error ? `${rName}: 失败（${d.error}）` : `${rName}: ${stateNames[st] || '已入队等待发送'}`;
+        const sp = el('span', undefined, (d.error || isLiveErr) ? 'delivery-err' : 'delivery-ok');
+        sp.append(svgIcon((d.error || isLiveErr) ? 'alert' : 'check'), document.createTextNode(text));
+        dRow.append(sp);
+      }
+      card.append(dRow);
+    }
+    list.append(card);
+  }
+}
+
+function renderQuickDock() {
+  const wrap = $('quick-targets');
+  const val = $('quick-input').value;
+  const sig = JSON.stringify([
+    val,
+    [...quickSelectedRooms],
+    aiState.rooms.map(r => [r.id, r.platform, resolveHostForRoom(r), r.unit_limit])
+  ]);
+  $('quick-send').disabled = !val.trim() || quickSelectedRooms.size === 0;
+  if (lastQuickSig === sig) return;
+  lastQuickSig = sig;
+  wrap.replaceChildren();
+  aiState.rooms.forEach((room, idx) => {
+    const lb = el('label');
+    const cb = el('input');
+    cb.type = 'checkbox';
+    cb.checked = quickSelectedRooms.has(room.id);
+    cb.onchange = () => {
+      if (cb.checked) quickSelectedRooms.add(room.id); else quickSelectedRooms.delete(room.id);
+      renderQuickDock();
+    };
+    const units = measureUnits(renderTextForRoom(val, room), room.platform);
+    const limit = room.unit_limit || (room.platform === 'douyin' ? 50 : 80);
+    const uSpan = el('span', `(${units}/${limit})`, 'unit-count' + (units > limit ? ' over' : ''));
+    lb.append(cb, document.createTextNode(String(idx + 1).padStart(2, '0') + ' '), uSpan);
+    wrap.append(lb);
+  });
+}
+
+$('gen-src-select').onchange = () => { selectedSource = $('gen-src-select').value; renderGenerator(); };
+$('gen-talent-input').oninput = () => { formValues.talent = $('gen-talent-input').value; };
+$('gen-dedicate-input').oninput = () => { formValues.dedicate = $('gen-dedicate-input').value; };
+$('gen-hint-input').oninput = () => { formValues.hint = $('gen-hint-input').value; };
+$('gen-submit-btn').onclick = () => { void submitGeneratorForm(); };
+for (const inpId of ['gen-talent-input', 'gen-dedicate-input', 'gen-hint-input']) {
+  $(inpId).onkeydown = e => {
+    if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) {
+      e.preventDefault();
+      void submitGeneratorForm();
+    }
+  };
+}
+
+$('quick-input').oninput = renderQuickDock;
+$('quick-send').onclick = async () => {
+  const text = $('quick-input').value.trim();
+  if (!text || !quickSelectedRooms.size) return;
+  $('quick-send').disabled = true;
+  try {
+    const res = await api('ai/send', { text, room_ids: [...quickSelectedRooms] });
+    const failMsg = summarizeSendFailures(res.results);
+    if (failMsg && res.results) {
+      const retrySet = new Set();
+      for (const [rid, info] of Object.entries(res.results)) {
+        if (!info?.ok) retrySet.add(rid);
+      }
+      if (retrySet.size) quickSelectedRooms = retrySet;
+    } else {
+      $('quick-input').value = '';
+    }
+    applyState(res.state);
+    if (failMsg) setNotice(failMsg, 'error');
+  } catch (e) { setNotice(e.message, 'error'); }
+  finally { renderQuickDock(); }
+};
+$('quick-input').onkeydown = e => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); $('quick-send').click(); } };
+
+async function setAiMasterEnabled(nextEnabled) {
+  try {
+    applyState(await api('ai/settings', { enabled: !!nextEnabled }));
+  } catch (e) {
+    setNotice(e.message, 'error');
+  }
+}
+if ($('btn-ai-master')) $('btn-ai-master').onclick = () => { void setAiMasterEnabled(!aiState.enabled); };
+if ($('btn-enable-ai-banner')) $('btn-enable-ai-banner').onclick = () => { void setAiMasterEnabled(true); };
+
+$('engine-select').onchange = async () => {
+  try { applyState(await api('ai/settings', { engine: { mode: $('engine-select').value } })); }
+  catch (e) { setNotice(e.message, 'error'); renderAll(); }
+};
+if ($('cloud-provider-select')) {
+  $('cloud-provider-select').onchange = async () => {
+    const sel = $('cloud-provider-select');
+    if (sel.value === '__open_settings__') {
+      renderCloudQuickSelect();
+      $('btn-ai-settings').click();
+      return;
+    }
+    const sep = sel.value.indexOf('::');
+    if (sep <= 0) return;
+    const provider_id = sel.value.slice(0, sep);
+    const model = sel.value.slice(sep + 2);
+    try {
+      applyState(await api('ai/providers', { action: 'select', provider_id, model, enable_cloud: true }));
+    } catch (e) {
+      setNotice(e.message, 'error');
+      renderAll();
+    }
+  };
+}
+$('qtab-pending').onclick = () => { queueFilter = 'pending'; renderQueue(); };
+$('qtab-all').onclick = () => { queueFilter = 'all'; renderQueue(); };
+wireTablist($('scene-tabs'));
+wireTablist(document.querySelector('.queue-tabs'));
+$('btn-clear-inactive').onclick = async () => {
+  try { applyState(await api('ai/queue', { action: 'clear_inactive' })); }
+  catch (e) { setNotice(e.message, 'error'); }
+};
+
+function openRoomProfileDialog(room) {
+  const opener = document.activeElement;
+  const p = room.ai_profile || {};
+  const ov = p.vip_override || {};
+  const baseVip = aiState.config.vip_reply;
+  const dlg = el('dialog');
+  dlg.append(makeDialogHeader(`直播间 AI 持久化配置 · ${roomDisplayName(room)}`, 'settings', dlg));
+  const body = el('div', undefined, 'dialog-body');
+  const grid = el('div', undefined, 'field-grid');
+
+  const mkInput = (labelTxt, val, max = 64, ph = '') => {
+    const row = el('label', labelTxt, 'field-row');
+    const inp = el('input'); inp.value = val || ''; inp.maxLength = max; inp.placeholder = ph;
+    row.append(inp); grid.append(row); return inp;
+  };
+
+  const hostInp = mkInput('主播名字 / 称呼（报幕与 {主播} 变量自动使用）', p.host_nickname || room.anchor_name || '', 24, '如：小心怡');
+  const talentInp = mkInput('主力才艺类型（决定默认“一首/一支/一段”与串场口吻）', p.talent_type || '唱歌', 24, '唱歌 / 古风舞蹈 / 吉他弹唱 / 聊天');
+  const callInp = mkInput('观众称呼偏好', p.audience_call || '直播间家人们', 24, '直播间家人们 / 哥哥姐姐们 / 朋友们');
+  const emojiInp = mkInput('常用平台表情尾缀（用逗号分隔，留空则不加表情）', (p.favorite_emojis || []).join(', '), 80, '[抱拳], [玫瑰], [爱心]');
+  const presetRow = el('div', undefined, 'emoji-preset');
+  for (const emo of ['[抱拳]', '[玫瑰]', '[爱心]', '[鼓掌]', '[比心]', '[送花]']) {
+    const b = el('button', '+ ' + emo, 'small-btn'); b.type = 'button';
+    b.onclick = () => { emojiInp.value = emojiInp.value.trim() ? emojiInp.value + ', ' + emo : emo; };
+    presetRow.append(b);
+  }
+  grid.append(presetRow);
+
+  const notesInp = mkInput('直播间背景备注（供 AI 安全参考，如开播时间、点歌规则）', p.persona_notes || '', 200, '选填');
+  const forbidInp = mkInput('房间禁用词（用逗号分隔）', (p.forbidden_words || []).join(', '), 120, '选填');
+
+  const h3Per = el('h3'); h3Per.append(svgIcon('clock'), document.createTextNode('周期 AI 文案配置（未开场控定时文案时的独立阈值）'));
+  grid.append(h3Per);
+  const pModeRow = el('label', '周期文案模式', 'field-row');
+  const pModeSel = el('select');
+  for (const [v, t] of [['fixed', '固定文案（走直播间原有定时规则）'], ['ai', 'AI 动态文案（满秒数且满条数后进待审列表）']]) {
+    const o = el('option', t); o.value = v; pModeSel.append(o);
+  }
+  pModeSel.value = p.periodic_mode || 'fixed';
+  pModeRow.append(pModeSel); grid.append(pModeRow);
+
+  const pIntInp = mkInput('周期秒数 X（秒）', String(p.periodic_interval_seconds || 180), 8); pIntInp.type = 'number'; pIntInp.min = '10';
+  const pComInp = mkInput('需满公屏条数 Y（条）', String(p.periodic_min_comments ?? 5), 8); pComInp.type = 'number'; pComInp.min = '0';
+
+  const h3Vip = el('h3'); h3Vip.append(svgIcon('crown'), document.createTextNode('本房间高牌专属回复阈值覆写（留空则继承全局默认）'));
+  grid.append(h3Vip);
+  let sgCb = null;
+  if (room.platform === 'douyin') {
+    const sgRow = el('label', undefined, 'field-inline');
+    sgCb = el('input'); sgCb.type = 'checkbox'; sgCb.checked = ov.douyin_star_guardian ?? baseVip.douyin_star_guardian;
+    sgRow.append(sgCb, document.createTextNode('包含本主播「星守护」观众'));
+    grid.append(sgRow);
+  }
+  const lvInp = mkInput(
+    room.platform === 'douyin' ? `抖音最低粉丝团灯牌等级（全局默认 ${baseVip.douyin_min_fan_level} 级）` : `视频号最低粉丝团灯牌等级（全局默认 ${baseVip.wechat_min_fan_level} 级）`,
+    ov.douyin_min_fan_level || ov.wechat_min_fan_level ? String(room.platform === 'douyin' ? (ov.douyin_min_fan_level || '') : (ov.wechat_min_fan_level || '')) : '',
+    6, '留空使用全局默认'
+  );
+  lvInp.type = 'number'; lvInp.min = '1';
+  const cdInp = mkInput(`专属回复冷却阈值秒数（全局默认 ${baseVip.cooldown_seconds} 秒）`, ov.cooldown_seconds ? String(ov.cooldown_seconds) : '', 6, '留空使用全局默认');
+  cdInp.type = 'number'; cdInp.min = '5';
+  body.append(grid);
+
+  const foot = el('div', undefined, 'dialog-foot');
+  const err = el('div', '', 'dlg-error');
+  const actions = el('div', undefined, 'dlg-actions');
+  const cancel = el('button', '取消'); cancel.type = 'button'; cancel.onclick = () => dlg.close();
+  const save = el('button', '保存持久化配置', 'primary'); save.type = 'button';
+  save.onclick = async () => {
+    save.disabled = true; err.textContent = '';
+    try {
+      const vipOv = {};
+      if (sgCb) vipOv.douyin_star_guardian = sgCb.checked;
+      if (lvInp.value.trim()) {
+        if (room.platform === 'douyin') vipOv.douyin_min_fan_level = Number(lvInp.value);
+        else vipOv.wechat_min_fan_level = Number(lvInp.value);
+      }
+      if (cdInp.value.trim()) vipOv.cooldown_seconds = Number(cdInp.value);
+
+      const res = await api('ai/room-profile', {
+        room_key: room.room_key,
+        profile: {
+          last_label: room.label || '',
+          host_nickname: hostInp.value,
+          talent_type: talentInp.value,
+          audience_call: callInp.value,
+          favorite_emojis: emojiInp.value.split(/[,，\s]+/).map(s => s.trim()).filter(Boolean),
+          persona_notes: notesInp.value,
+          forbidden_words: forbidInp.value.split(/[,，]+/).map(s => s.trim()).filter(Boolean),
+          periodic_mode: pModeSel.value,
+          periodic_interval_seconds: Number(pIntInp.value) || 180,
+          periodic_min_comments: Number(pComInp.value) || 0,
+          vip_override: Object.keys(vipOv).length ? vipOv : null
+        }
+      });
+      applyState(res);
+      dlg.close();
+    } catch (e) { err.textContent = e.message; }
+    finally { save.disabled = false; }
+  };
+  actions.append(cancel, save);
+  foot.append(err, actions);
+  dlg.append(body, foot);
+  wireDialogLifecycle(dlg, opener);
+  document.body.append(dlg);
+  dlg.showModal();
+}
+
+$('btn-vip-cfg').onclick = () => {
+  const opener = document.activeElement;
+  const vip = aiState.config.vip_reply;
+  const dlg = el('dialog');
+  dlg.append(makeDialogHeader('高牌与星守护专属回复 · 全局默认阈值', 'crown', dlg));
+  const body = el('div', undefined, 'dialog-body');
+  const grid = el('div', undefined, 'field-grid');
+  const sgRow = el('label', undefined, 'field-inline');
+  const sgCb = el('input'); sgCb.type = 'checkbox'; sgCb.checked = vip.douyin_star_guardian;
+  sgRow.append(sgCb, document.createTextNode('抖音：包含本主播「星守护」观众'));
+  grid.append(sgRow);
+
+  const mkNum = (lbl, val, min) => {
+    const r = el('label', lbl, 'field-row'), i = el('input');
+    i.type = 'number'; i.min = String(min); i.value = String(val); r.append(i); grid.append(r); return i;
+  };
+  const dyInp = mkNum('抖音粉丝团灯牌最低等级（默认 12 级）', vip.douyin_min_fan_level, 1);
+  const wxInp = mkNum('视频号粉丝团灯牌最低等级（默认 7 级）', vip.wechat_min_fan_level, 1);
+  const cdInp = mkNum('触发节流时间阈值（秒，默认每 30 秒最多生成一轮，无高牌发言 0 消耗）', vip.cooldown_seconds, 5);
+  body.append(grid);
+
+  const foot = el('div', undefined, 'dialog-foot');
+  const err = el('div', '', 'dlg-error');
+  const actions = el('div', undefined, 'dlg-actions');
+  const cancel = el('button', '取消'); cancel.type = 'button'; cancel.onclick = () => dlg.close();
+  const save = el('button', '保存默认阈值', 'primary'); save.type = 'button';
+  save.onclick = async () => {
+    save.disabled = true; err.textContent = '';
+    try {
+      applyState(await api('ai/settings', {
+        vip_reply: {
+          douyin_star_guardian: sgCb.checked,
+          douyin_min_fan_level: Number(dyInp.value),
+          wechat_min_fan_level: Number(wxInp.value),
+          cooldown_seconds: Number(cdInp.value)
+        }
+      }));
+      dlg.close();
+    } catch (e) { err.textContent = e.message; }
+    finally { save.disabled = false; }
+  };
+  actions.append(cancel, save);
+  foot.append(err, actions);
+  dlg.append(body, foot);
+  wireDialogLifecycle(dlg, opener);
+  document.body.append(dlg);
+  dlg.showModal();
+};
+
+$('btn-skills').onclick = () => {
+  const opener = document.activeElement;
+  const dlg = el('dialog');
+  dlg.append(makeDialogHeader('已加载场控 Skills 库', 'book', dlg));
+  const body = el('div', undefined, 'dialog-body');
+  body.append(el('p', '内置 8 个秀场/互动专业 Skills；你也可以在 config/skills/ 目录下放置自定义 .md 文件扩展或覆写同 ID 技能。', 'field-row'));
+  for (const s of aiState.skills) {
+    const box = el('div', undefined, 'skill-item');
+    box.append(el('strong', `${s.name} (${s.id})${s.custom ? ' · [自定义]' : ''}`), el('div', s.summary, 'field-row'));
+    const details = el('details');
+    details.append(el('summary', '查看准则与本地模板'), el('pre', s.instructions + (s.templates?.length ? '\n\n本地模板池:\n- ' + s.templates.join('\n- ') : '')));
+    box.append(details);
+    body.append(box);
+  }
+  const foot = el('div', undefined, 'dialog-foot');
+  const actions = el('div', undefined, 'dlg-actions');
+  const close = el('button', '关闭', 'primary'); close.type = 'button'; close.onclick = () => dlg.close();
+  actions.append(close); foot.append(el('span'), actions);
+  dlg.append(body, foot);
+  wireDialogLifecycle(dlg, opener);
+  document.body.append(dlg);
+  dlg.showModal();
+};
+
+function computeEndpointPreview(baseUrl, protocol) {
+  const trimmed = (baseUrl || '').trim().replace(/\/+$/, '');
+  if (!trimmed) return '';
+  let path = '';
+  try { path = new URL(trimmed).pathname.replace(/\/+$/, ''); } catch (_) { return trimmed; }
+  const stripped = trimmed.replace(/\/(chat\/completions|messages|responses)$/, '');
+  if (protocol === 'anthropic_messages') {
+    if (path.endsWith('/messages')) return trimmed;
+    if (stripped !== trimmed) return stripped + '/messages';
+    return (path === '' ? trimmed + '/v1' : trimmed) + '/messages';
+  }
+  if (protocol === 'openai_responses') {
+    if (path.endsWith('/responses')) return trimmed;
+    if (stripped !== trimmed) return stripped + '/responses';
+    return (path === '' ? trimmed + '/v1' : trimmed) + '/responses';
+  }
+  if (protocol === 'gemini_decisions') {
+    if (path.endsWith('/decisions')) return trimmed;
+    return (path === '' ? trimmed + '/v1beta' : trimmed) + '/decisions';
+  }
+  if (path.endsWith('/chat/completions')) return trimmed;
+  if (stripped !== trimmed) return stripped + '/chat/completions';
+  return (path === '' ? trimmed + '/v1' : trimmed) + '/chat/completions';
+}
+
+$('btn-ai-settings').onclick = async () => {
+  const opener = document.activeElement;
+  if (!aiState.providers || !aiState.providers.length) {
+    try { applyState(await api('ai/state')); } catch (_) {}
+  }
+  const dlg = el('dialog', undefined, 'wide');
+  dlg.append(makeDialogHeader('云端多平台模型配置与本机密钥管理', 'settings', dlg));
+  const body = el('div', undefined, 'dialog-body');
+  const subTitle = el('p', '不同平台的 API Key 在本机系统凭据库中按平台独立加密保存，互不覆盖、不写入配置文件或日志。切换平台无需重复输入密钥。', 'field-row');
+  body.append(subTitle);
+
+  const tabsWrap = el('div', undefined, 'prov-tabs');
+  const cardWrap = el('div', undefined, 'prov-card');
+  const feedbackMsg = el('div', '', 'dlg-error');
+
+  let viewingId = aiState.engines?.active_provider || aiState.config.engine?.active_provider || 'tokenplus';
+  let creatingCustom = false;
+  const fetchedModelsCache = new Map();
+
+  const budgetHeader = el('h3');
+  budgetHeader.append(svgIcon('shield'), document.createTextNode('全局单场云端 Token 预算与上下文裁剪'));
+  const budgetGrid = el('div', undefined, 'field-grid');
+  const maxTokRow = el('label', '单场云端 Token 熔断软上限', 'field-row');
+  const maxTokInp = el('input');
+  maxTokInp.type = 'number';
+  maxTokInp.min = '500';
+  maxTokInp.value = String(aiState.config.engine.max_session_tokens || 30000);
+  maxTokRow.append(maxTokInp);
+
+  const spCb = el('input'); spCb.type = 'checkbox'; spCb.checked = !!aiState.config.context.include_speech;
+  const spRow = el('label', undefined, 'field-inline');
+  spRow.append(spCb, document.createTextNode('附带近期主播语音上下文（最多 3 句，报幕场景自动不带）'));
+
+  const chCb = el('input'); chCb.type = 'checkbox'; chCb.checked = !!aiState.config.context.include_high_score_chat;
+  const chRow = el('label', undefined, 'field-inline');
+  chRow.append(chCb, document.createTextNode('附带近期高关注分(≥70分)公屏留言（过滤刷屏弹幕省 Token）'));
+  budgetGrid.append(maxTokRow, spRow, chRow);
+
+  const setMsg = (txt, isOk = false) => {
+    feedbackMsg.className = isOk ? 'dlg-ok' : 'dlg-error';
+    feedbackMsg.textContent = txt || '';
+  };
+
+  const renderProviderDialog = () => {
+    const provs = aiState.providers || [];
+    if (!creatingCustom && !provs.some(p => p.id === viewingId) && provs[0]) {
+      viewingId = provs[0].id;
+    }
+
+    tabsWrap.replaceChildren();
+    for (const p of provs) {
+      const btn = el('button', undefined, 'prov-pill' + (!creatingCustom && p.id === viewingId ? ' selected' : ''));
+      btn.type = 'button';
+      const dot = el('span', '', 'prov-dot' + (p.configured ? ' ok' : (!p.requires_key ? ' local' : '')));
+      dot.title = p.configured ? '本机已保存此平台密钥' : (!p.requires_key ? '本机免密接口' : '尚未保存密钥');
+      const shortLabel = p.name.replace(/\s*\(.*?\)/g, '');
+      btn.append(dot, document.createTextNode(shortLabel + (p.active ? ' [当前]' : '')));
+      btn.onclick = () => {
+        creatingCustom = false;
+        viewingId = p.id;
+        setMsg('');
+        renderProviderDialog();
+      };
+      tabsWrap.append(btn);
+    }
+    const addBtn = el('button', '+ 新增自定义平台', 'prov-pill' + (creatingCustom ? ' selected' : ''));
+    addBtn.type = 'button';
+    addBtn.onclick = () => {
+      creatingCustom = true;
+      setMsg('');
+      renderProviderDialog();
+    };
+    tabsWrap.append(addBtn);
+
+    cardWrap.replaceChildren();
+
+    if (creatingCustom) {
+      cardWrap.append(el('strong', '添加自定义大模型平台 / 统一网关'));
+      const g2 = el('div', undefined, 'field-grid-2');
+      const idRow = el('label', '平台英文标识 ID（用于本机独立存储密钥，如 my-gateway）', 'field-row');
+      const idInp = el('input'); idInp.placeholder = '例如: company-api'; idInp.maxLength = 48; idRow.append(idInp);
+      const nameRow = el('label', '平台显示名称', 'field-row');
+      const nameInp = el('input'); nameInp.placeholder = '例如: 团队统一网关'; nameInp.maxLength = 48; nameRow.append(nameInp);
+      g2.append(idRow, nameRow);
+
+      const p2 = el('div', undefined, 'field-grid-2');
+      const protoRow = el('label', '接口协议格式', 'field-row');
+      const protoSel = el('select');
+      for (const [v, t] of [
+        ['openai_chat', 'OpenAI Chat Completions (/v1/chat/completions · Bearer)'],
+        ['anthropic_messages', 'Anthropic Messages (/v1/messages · X-Api-Key)'],
+        ['openai_responses', 'OpenAI Responses (/v1/responses · Bearer)'],
+        ['gemini_decisions', 'Gemini Decisions (/v1beta/decisions · x-goog-api-key)']
+      ]) {
+        const o = el('option', t); o.value = v; protoSel.append(o);
+      }
+      protoRow.append(protoSel);
+      const urlRow = el('label', '接口地址 (API Base URL)', 'field-row');
+      const urlInp = el('input'); urlInp.placeholder = 'https://api.tokenplus.cn/v1'; urlRow.append(urlInp);
+      p2.append(protoRow, urlRow);
+
+      const m2 = el('div', undefined, 'field-grid-2');
+      const modRow = el('label', '默认模型标识 (model)', 'field-row');
+      const modInp = el('input'); modInp.placeholder = 'deepseek-chat'; modRow.append(modInp);
+      const keyRow = el('label', '平台 API Key（选填，本机独立加密保存）', 'field-row');
+      const keyInp = el('input'); keyInp.type = 'password'; keyInp.placeholder = 'sk-...'; keyRow.append(keyInp);
+      m2.append(modRow, keyRow);
+
+      const actRow = el('div', undefined, 'field-inline');
+      const createBtn = el('button', '保存并启用此自定义平台', 'primary');
+      createBtn.type = 'button';
+      createBtn.onclick = async () => {
+        setMsg('');
+        const pid = idInp.value.trim().toLowerCase();
+        if (!pid) { setMsg('请填写平台英文标识 ID（如 my-gateway）'); return; }
+        createBtn.disabled = true;
+        try {
+          const next = await api('ai/providers', {
+            action: 'save',
+            provider_id: pid,
+            name: nameInp.value.trim(),
+            protocol: protoSel.value,
+            base_url: urlInp.value.trim(),
+            model: modInp.value.trim(),
+            api_key: keyInp.value.trim(),
+            set_active: true,
+            enable_cloud: true
+          });
+          keyInp.value = '';
+          creatingCustom = false;
+          viewingId = pid;
+          applyState(next);
+          setMsg('自定义平台及本机密钥已保存并设为当前启用平台', true);
+          renderProviderDialog();
+        } catch (e) { setMsg(e.message); }
+        finally { createBtn.disabled = false; }
+      };
+      actRow.append(createBtn);
+      cardWrap.append(g2, p2, m2, actRow);
+      return;
+    }
+
+    const p = (aiState.providers || []).find(x => x.id === viewingId);
+    if (!p) return;
+
+    const topBar = el('div', undefined, 'room-top');
+    const leftTitle = el('div', undefined, 'field-inline');
+    leftTitle.append(el('strong', p.name));
+    if (p.active) {
+      const tag = el('span', undefined, 'tag');
+      tag.append(svgIcon('check'), document.createTextNode('当前启用平台'));
+      leftTitle.append(tag);
+    }
+    if (p.docs_url) {
+      const docLink = el('a');
+      docLink.href = p.docs_url;
+      docLink.target = '_blank';
+      docLink.rel = 'noopener noreferrer';
+      docLink.style.cssText = 'font-size:12px;color:var(--accent-text);display:inline-flex;align-items:center;gap:4px';
+      docLink.append(svgIcon('book'), document.createTextNode('官方接入文档'), svgIcon('external'));
+      leftTitle.append(docLink);
+    }
+    const rightTop = el('div', undefined, 'field-inline');
+    if (!p.active) {
+      const useBtn = el('button', '设为当前启用平台', 'small-btn');
+      useBtn.type = 'button';
+      useBtn.onclick = async () => {
+        setMsg('');
+        try {
+          applyState(await api('ai/providers', { action: 'select', provider_id: p.id, enable_cloud: true }));
+          setMsg(`已切换当前云端平台为「${p.name}」`, true);
+          renderProviderDialog();
+        } catch (e) { setMsg(e.message); }
+      };
+      rightTop.append(useBtn);
+    }
+    if (p.custom) {
+      const rmBtn = el('button', '删除此自定义平台', 'small-btn');
+      rmBtn.type = 'button';
+      rmBtn.onclick = async () => {
+        setMsg('');
+        try {
+          applyState(await api('ai/providers', { action: 'delete_provider', provider_id: p.id, delete_key: true }));
+          viewingId = aiState.engines?.active_provider || 'tokenplus';
+          setMsg('已删除自定义平台及其本机密钥', true);
+          renderProviderDialog();
+        } catch (e) { setMsg(e.message); }
+      };
+      rightTop.append(rmBtn);
+    }
+    topBar.append(leftTitle, rightTop);
+    cardWrap.append(topBar);
+
+    const keyBox = el('div', undefined, 'key-box');
+    const keyStatusText = p.configured
+      ? `本机已独立保存「${p.name}」的 API Key（存储于系统凭据管理器，切换其他平台不会覆盖）`
+      : (!p.requires_key ? '本机回路接口（免 API Key 即可调用；如需鉴权也可保存密钥）' : `尚未在本机保存「${p.name}」的 API Key`);
+    const keyStatEl = el('div', undefined, 'field-inline');
+    keyStatEl.style.fontSize = '12px';
+    keyStatEl.style.color = p.configured ? 'var(--ok)' : 'var(--muted-strong)';
+    keyStatEl.append(svgIcon(p.configured ? 'lock' : 'info'), document.createTextNode(keyStatusText));
+
+    const keyInputRow = el('div', undefined, 'gen-form');
+    const keyInp = el('input', undefined, 'grow');
+    keyInp.type = 'password';
+    keyInp.placeholder = p.configured ? '输入新密钥可替换本平台已存密钥（留空保持不变）' : '粘贴本平台 API Key（如 sk-...）';
+    const saveKeyBtn = el('button', '仅保存本平台密钥', 'small-btn');
+    saveKeyBtn.type = 'button';
+    const delKeyBtn = el('button', '清除本平台密钥', 'small-btn');
+    delKeyBtn.type = 'button';
+    delKeyBtn.disabled = !p.configured;
+
+    saveKeyBtn.onclick = async () => {
+      setMsg('');
+      if (!keyInp.value.trim()) { setMsg('请先在输入框中粘贴要保存的 API Key'); return; }
+      saveKeyBtn.disabled = true;
+      try {
+        applyState(await api('ai/providers', { action: 'save_key', provider_id: p.id, api_key: keyInp.value.trim() }));
+        keyInp.value = '';
+        setMsg(`已在本机保存「${p.name}」的 API Key`, true);
+        renderProviderDialog();
+      } catch (e) { setMsg(e.message); }
+      finally { saveKeyBtn.disabled = false; }
+    };
+    delKeyBtn.onclick = async () => {
+      setMsg('');
+      delKeyBtn.disabled = true;
+      try {
+        applyState(await api('ai/providers', { action: 'delete_key', provider_id: p.id }));
+        setMsg(`已清除「${p.name}」的本机 API Key（其他平台密钥不受影响）`, true);
+        renderProviderDialog();
+      } catch (e) { setMsg(e.message); delKeyBtn.disabled = false; }
+    };
+    keyInputRow.append(keyInp, saveKeyBtn, delKeyBtn);
+    keyBox.append(keyStatEl, keyInputRow);
+    cardWrap.append(keyBox);
+
+    const protoUrlGrid = el('div', undefined, 'field-grid-2');
+    const protoRow = el('label', '统一接口协议格式', 'field-row');
+    const protoSel = el('select');
+    for (const [val, label] of [
+      ['openai_chat', 'OpenAI Chat Completions (/v1/chat/completions · Bearer)'],
+      ['anthropic_messages', 'Anthropic Messages (/v1/messages · X-Api-Key)'],
+      ['openai_responses', 'OpenAI Responses (/v1/responses · Bearer)'],
+      ['gemini_decisions', 'Gemini Decisions (/v1beta/decisions · x-goog-api-key)']
+    ]) {
+      const opt = el('option', label); opt.value = val; protoSel.append(opt);
+    }
+    protoSel.value = p.protocol || 'openai_chat';
+    protoRow.append(protoSel);
+
+    const thinkRow = el('label', '深度思考 (Thinking / 思维链)', 'field-row');
+    const thinkSel = el('select');
+    for (const [tv, tl] of [
+      ['disabled', '关闭深度思考（场控极速响应 · 省 Token，默认）'],
+      ['auto', '跟随模型默认行为'],
+      ['enabled', '显式开启深度思考']
+    ]) {
+      const opt = el('option', tl); opt.value = tv; thinkSel.append(opt);
+    }
+    thinkSel.value = p.thinking_mode || 'disabled';
+    thinkRow.append(thinkSel);
+    protoUrlGrid.append(protoRow, thinkRow);
+    cardWrap.append(protoUrlGrid);
+
+    const urlRow = el('label', 'API 接口地址 (Base URL，支持填 /v1 或完整端点)', 'field-row');
+    const urlInp = el('input');
+    urlInp.value = p.base_url || '';
+    urlInp.placeholder = p.default_base_url || 'https://api.tokenplus.cn/v1';
+    const epPreview = el('div', '', 'endpoint-hint');
+    const refreshEpPreview = () => {
+      const preview = computeEndpointPreview(urlInp.value || p.default_base_url, protoSel.value);
+      epPreview.textContent = preview ? `实际请求端点: ${preview}` : '';
+    };
+    protoSel.onchange = refreshEpPreview;
+    urlInp.oninput = refreshEpPreview;
+    refreshEpPreview();
+    urlRow.append(urlInp, epPreview);
+    cardWrap.append(urlRow);
+
+    let localSavedModels = [...(p.saved_models || [])];
+    const modelSection = el('div', undefined, 'field-grid');
+    const modelRowLabel = el('label', '当前调用模型标识（支持平台完整模型 ID，TokenPlus 可追加 ?provider=服务商ID）', 'field-row');
+    const modelBar = el('div', undefined, 'gen-form');
+    const modelInp = el('input', undefined, 'grow');
+    modelInp.value = p.model || '';
+    modelInp.placeholder = p.default_model || 'deepseek-chat';
+
+    const bookmarkBtn = el('button', undefined, 'small-btn');
+    bookmarkBtn.type = 'button';
+    bookmarkBtn.append(svgIcon('star'), document.createTextNode('收藏到快捷栏'));
+    const fetchModelsBtn = el('button', undefined, 'small-btn');
+    fetchModelsBtn.type = 'button';
+    fetchModelsBtn.append(svgIcon('refresh'), document.createTextNode('拉取可用模型'));
+    const testConnBtn = el('button', undefined, 'small-btn');
+    testConnBtn.type = 'button';
+    testConnBtn.append(svgIcon('plug'), document.createTextNode('测试连通性'));
+    modelBar.append(modelInp, bookmarkBtn, fetchModelsBtn, testConnBtn);
+    modelRowLabel.append(modelBar);
+
+    const chipsBox = el('div', undefined, 'chips-row');
+    const pickerBox = el('div', undefined, 'model-picker');
+    pickerBox.hidden = !fetchedModelsCache.has(p.id);
+
+    const renderModelChips = () => {
+      chipsBox.replaceChildren();
+      const allQuick = [
+        ...localSavedModels.map(m => ({ id: m, saved: true })),
+        ...(p.preset_models || []).filter(m => !localSavedModels.includes(m)).map(m => ({ id: m, saved: false }))
+      ];
+      if (!allQuick.length) {
+        chipsBox.hidden = true;
+        return;
+      }
+      chipsBox.hidden = false;
+      chipsBox.append(el('span', '快捷模型：'));
+      for (const item of allQuick) {
+        const chip = el('button', (item.saved ? '★ ' : '') + item.id, 'model-item' + (modelInp.value.trim() === item.id ? ' active' : ''));
+        chip.type = 'button';
+        chip.title = item.saved ? '点击选用（再次点击右侧可取消收藏）' : '点击选用预设模型';
+        chip.onclick = () => {
+          modelInp.value = item.id;
+          renderModelChips();
+        };
+        chipsBox.append(chip);
+        if (item.saved) {
+          const rm = el('button', '×', 'small-btn');
+          rm.type = 'button';
+          rm.style.padding = '1px 6px';
+          rm.title = `取消收藏 ${item.id}`;
+          rm.setAttribute('aria-label', `取消收藏 ${item.id}`);
+          rm.onclick = () => {
+            localSavedModels = localSavedModels.filter(x => x !== item.id);
+            renderModelChips();
+          };
+          chipsBox.append(rm);
+        }
+      }
+    };
+
+    bookmarkBtn.onclick = () => {
+      const cur = modelInp.value.trim();
+      if (!cur) return;
+      if (!localSavedModels.includes(cur)) {
+        localSavedModels.unshift(cur);
+        localSavedModels = localSavedModels.slice(0, 24);
+      }
+      renderModelChips();
+      setMsg(`已加入待保存快捷模型列表：「${cur}」，点击下方保存即可生效`, true);
+    };
+    modelInp.oninput = renderModelChips;
+    renderModelChips();
+
+    const renderFetchedPicker = (filterKw = '') => {
+      const cached = fetchedModelsCache.get(p.id);
+      if (!cached) {
+        pickerBox.hidden = true;
+        return;
+      }
+      pickerBox.hidden = false;
+      pickerBox.replaceChildren();
+      const head = el('div', undefined, 'gen-form');
+      const filterInp = el('input', undefined, 'grow');
+      filterInp.placeholder = `从拉取到的 ${cached.length} 个平台可用模型中搜索（如 deepseek / claude / qwen / glm）…`;
+      filterInp.value = filterKw;
+      const closePicker = el('button', '收起列表', 'small-btn');
+      closePicker.type = 'button';
+      closePicker.onclick = () => { pickerBox.hidden = true; };
+      head.append(filterInp, closePicker);
+
+      const grid = el('div', undefined, 'model-grid');
+      const drawFiltered = () => {
+        const kw = filterInp.value.trim().toLowerCase();
+        const matched = kw
+          ? cached.filter(m => m.id.toLowerCase().includes(kw) || (m.name && m.name.toLowerCase().includes(kw)))
+          : cached;
+        grid.replaceChildren();
+        if (!matched.length) {
+          grid.append(el('span', '未匹配到模型，请尝试其他关键字', 'field-row'));
+          return;
+        }
+        for (const m of matched.slice(0, 120)) {
+          const b = el('button', m.name ? `${m.id} (${m.name})` : m.id, 'model-item' + (modelInp.value.trim() === m.id ? ' active' : ''));
+          b.type = 'button';
+          b.onclick = () => {
+            modelInp.value = m.id;
+            if (!localSavedModels.includes(m.id)) {
+              localSavedModels.unshift(m.id);
+              localSavedModels = localSavedModels.slice(0, 24);
+            }
+            renderModelChips();
+            drawFiltered();
+          };
+          grid.append(b);
+        }
+        if (matched.length > 120) {
+          grid.append(el('span', `…其余 ${matched.length - 120} 个请输入关键字继续筛选`, 'field-row'));
+        }
+      };
+      filterInp.oninput = drawFiltered;
+      drawFiltered();
+      pickerBox.append(head, grid);
+    };
+    renderFetchedPicker();
+
+    fetchModelsBtn.onclick = async () => {
+      setMsg('');
+      fetchModelsBtn.disabled = true;
+      fetchModelsBtn.textContent = '拉取中…';
+      try {
+        const res = await api('ai/providers', {
+          action: 'fetch_models',
+          provider_id: p.id,
+          base_url: urlInp.value.trim(),
+          protocol: protoSel.value,
+          api_key: keyInp.value.trim()
+        });
+        fetchedModelsCache.set(p.id, res.models || []);
+        setMsg(`成功从「${p.name}」获取 ${(res.models || []).length} 个可用模型，点击即可选用并自动收藏`, true);
+        renderFetchedPicker();
+      } catch (e) {
+        setMsg(e.message);
+      } finally {
+        fetchModelsBtn.disabled = false;
+        fetchModelsBtn.replaceChildren(svgIcon('refresh'), document.createTextNode('拉取可用模型'));
+      }
+    };
+
+    testConnBtn.onclick = async () => {
+      setMsg('');
+      testConnBtn.disabled = true;
+      testConnBtn.textContent = '检测中…';
+      try {
+        const res = await api('ai/providers', {
+          action: 'test',
+          provider_id: p.id,
+          base_url: urlInp.value.trim(),
+          protocol: protoSel.value,
+          thinking_mode: thinkSel.value,
+          model: modelInp.value.trim(),
+          api_key: keyInp.value.trim()
+        });
+        setMsg(`连通成功 (${res.latency_ms} ms) · 端点: ${res.resolved_endpoint} · 模型回复: ${res.reply || 'OK'}`, true);
+      } catch (e) {
+        setMsg(e.message);
+      } finally {
+        testConnBtn.disabled = false;
+        testConnBtn.replaceChildren(svgIcon('plug'), document.createTextNode('测试连通性'));
+      }
+    };
+
+    modelSection.append(modelRowLabel, chipsBox, pickerBox);
+    cardWrap.append(modelSection);
+
+    const advDetails = el('details');
+    if (p.supports_unified_routing && (p.id === 'tokenplus' || (p.fallback_models || []).length || p.provider_sort || (p.provider_order || []).length)) {
+      advDetails.open = true;
+    }
+    advDetails.append(el('summary', '统一 API 多模型 Fallback 与服务商路由偏好（TokenPlus / OpenRouter 可选配置）'));
+    const advGrid = el('div', undefined, 'field-grid');
+    advGrid.style.marginTop = '8px';
+
+    const fbRow = el('label', '备选模型列表 (models fallback，主模型限流或不可用时按顺序自动切换，英文逗号分隔)', 'field-row');
+    const fbInp = el('input');
+    fbInp.value = (p.fallback_models || []).join(', ');
+    fbInp.placeholder = '选填，如：qwen-plus, glm-4-plus';
+    fbRow.append(fbInp);
+
+    const routeGrid = el('div', undefined, 'field-grid-2');
+    const sortRow = el('label', '服务商路由排序策略 (provider.sort)', 'field-row');
+    const sortSel = el('select');
+    for (const [sv, st] of [
+      ['', '跟随平台项目默认（价格优先负载均衡）'],
+      ['price', '价格优先 (price)'],
+      ['throughput', '吞吐量/生成速度优先 (throughput)'],
+      ['latency', '首字延迟最低 (latency)']
+    ]) {
+      const o = el('option', st); o.value = sv; sortSel.append(o);
+    }
+    sortSel.value = p.provider_sort || '';
+    sortRow.append(sortSel);
+
+    const ordRow = el('label', '优先服务商标识顺序 (provider.order，英文逗号分隔)', 'field-row');
+    const ordInp = el('input');
+    ordInp.value = (p.provider_order || []).join(', ');
+    ordInp.placeholder = '选填，如：siliconflow';
+    ordRow.append(ordInp);
+    routeGrid.append(sortRow, ordRow);
+
+    advGrid.append(fbRow, routeGrid);
+    advDetails.append(advGrid);
+    cardWrap.append(advDetails);
+
+    const cardFoot = el('div', undefined, 'dlg-actions');
+    cardFoot.style.marginTop = '4px';
+    const savePlatformBtn = el('button', undefined, 'primary');
+    savePlatformBtn.type = 'button';
+    const shortPlatformName = p.name.replace(/\s*\(.*?\)/g, '');
+    savePlatformBtn.append(svgIcon('save'), document.createTextNode(p.active ? `保存「${shortPlatformName}」配置` : `保存并启用「${shortPlatformName}」`));
+    savePlatformBtn.onclick = async () => {
+      setMsg('');
+      savePlatformBtn.disabled = true;
+      try {
+        const splitCsv = raw => raw.split(/[,，]+/).map(s => s.trim()).filter(Boolean);
+        const curModel = modelInp.value.trim();
+        if (curModel && !localSavedModels.includes(curModel) && curModel !== p.default_model) {
+          localSavedModels.unshift(curModel);
+        }
+        const next = await api('ai/providers', {
+          action: 'save',
+          provider_id: p.id,
+          protocol: protoSel.value,
+          thinking_mode: thinkSel.value,
+          base_url: urlInp.value.trim(),
+          model: curModel,
+          api_key: keyInp.value.trim(),
+          fallback_models: splitCsv(fbInp.value),
+          provider_sort: sortSel.value,
+          provider_order: splitCsv(ordInp.value),
+          saved_models: localSavedModels,
+          set_active: true,
+          enable_cloud: true
+        });
+        keyInp.value = '';
+        applyState(next);
+        await api('ai/settings', {
+          engine: { max_session_tokens: Number(maxTokInp.value) || 30000 },
+          context: { include_speech: spCb.checked, include_high_score_chat: chCb.checked }
+        }).then(applyState);
+        setMsg(`已保存「${p.name}」配置并切换为云端启用状态`, true);
+        renderProviderDialog();
+      } catch (e) {
+        setMsg(e.message);
+      } finally {
+        savePlatformBtn.disabled = false;
+      }
+    };
+    cardFoot.append(savePlatformBtn);
+    cardWrap.append(cardFoot);
+  };
+
+  const foot = el('div', undefined, 'dialog-foot');
+  const bottomActions = el('div', undefined, 'dlg-actions');
+  const resetTokBtn = el('button', '重置本场 Token 计数');
+  resetTokBtn.type = 'button';
+  resetTokBtn.onclick = async () => {
+    setMsg('');
+    try {
+      applyState(await api('ai/settings', { reset_token_counter: true }));
+      setMsg('本场云端 Token 计数已清零', true);
+    } catch (e) { setMsg(e.message); }
+  };
+  const saveBudgetBtn = el('button', '保存预算与上下文设置');
+  saveBudgetBtn.type = 'button';
+  saveBudgetBtn.onclick = async () => {
+    setMsg('');
+    try {
+      applyState(await api('ai/settings', {
+        engine: { max_session_tokens: Number(maxTokInp.value) || 30000 },
+        context: { include_speech: spCb.checked, include_high_score_chat: chCb.checked }
+      }));
+      setMsg('预算与上下文设置已保存', true);
+    } catch (e) { setMsg(e.message); }
+  };
+  const closeBtn = el('button', '关闭');
+  closeBtn.type = 'button';
+  closeBtn.onclick = () => dlg.close();
+  bottomActions.append(resetTokBtn, saveBudgetBtn, closeBtn);
+
+  renderProviderDialog();
+  body.append(tabsWrap, cardWrap, budgetHeader, budgetGrid);
+  foot.append(feedbackMsg, bottomActions);
+  dlg.append(body, foot);
+  wireDialogLifecycle(dlg, opener);
+  document.body.append(dlg);
+  dlg.showModal();
+};
+
+let sseConnected = false, busyRefresh = false, queuedRefresh = false;
+function setConn(mode) {
+  const b = $('conn-badge');
+  b.className = 'conn-badge ' + (mode === 'live' ? 'live' : mode === 'offline' ? 'offline' : '');
+  b.textContent = mode === 'live' ? '实时推送' : mode === 'offline' ? '连接中断' : '同步中';
+}
+
+async function refresh() {
+  if (busyRefresh) { queuedRefresh = true; return; }
+  busyRefresh = true;
+  try {
+    applyState(await api('ai/state'));
+    setConn(sseConnected ? 'live' : 'poll');
+  } catch (e) {
+    setConn('offline');
+    setNotice(e.message, 'error');
+  } finally {
+    busyRefresh = false;
+    if (queuedRefresh) { queuedRefresh = false; void refresh(); }
+  }
+}
+
+async function connectEvents() {
+  if (!token || typeof ReadableStream === 'undefined') return;
+  while (true) {
+    try {
+      const res = await fetch('/api/events', { headers: { Authorization: 'Bearer ' + token } });
+      if (!res.ok || !res.body) throw Error('sse');
+      sseConnected = true; setConn('live');
+      const reader = res.body.getReader(), dec = new TextDecoder();
+      let buf = '';
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let idx;
+        while ((idx = buf.indexOf('\n\n')) !== -1) {
+          const chunk = buf.slice(0, idx); buf = buf.slice(idx + 2);
+          if (chunk.includes('"update"')) void refresh();
+        }
+      }
+    } catch (_) {}
+    sseConnected = false; setConn('poll');
+    await new Promise(r => setTimeout(r, 2000));
+  }
+}
+
+void refresh();
+void connectEvents();
+setInterval(() => { if (!sseConnected) void refresh(); }, 2500);
+</script>
+</body>
+</html>

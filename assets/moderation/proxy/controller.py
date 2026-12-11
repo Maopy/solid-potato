@@ -41,7 +41,7 @@ def loader(matches):
             const check=window.WXU?.check_live_existing;
             if(typeof check==='function'){
               const [error,profile]=check({silence:true});
-              if(!error)identity=profile?.contact?.username||profile?.username||null;
+              if(!error)identity=profile?.contact?.username||profile?.username||profile?.author?.username||null;
             }
           }catch(_){}
           const valid=typeof identity==='string'&&identity.trim()===identity&&identity.length>0&&identity.length<=256&&!/[\u0000-\u0020\u007f-\u009f]/.test(identity);

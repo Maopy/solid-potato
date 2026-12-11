@@ -1,15 +1,10 @@
 [package]
 name = "live-archive-core"
-version = "0.6.0"
+version = "0.7.3"
 edition = "2024"
 rust-version = "1.89"
 license = "LicenseRef-MIT-Common-Clause"
 description = "Cross-platform live-stream recording core"
-
-[workspace]
-# Note: crates/live-archive-gui is deprecated since v0.5.0 (superseded by crates/live-archive-tauri).
-members = ["crates/live-archive-gui"]
-resolver = "2"
 
 [dependencies]
 anyhow = "1.0"

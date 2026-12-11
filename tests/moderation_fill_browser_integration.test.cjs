@@ -75,10 +75,12 @@ function environment(options = {}) {
     dispose:()=>browser.__liveArchiveModerationV1.dispose()};
 }
 
-test('manual message can submit while automatic moderation is disabled',async()=>{
-  const env=environment({manual:true,command:{command:'fill_and_submit',action_id:'manual-test',text:'手动消息'}});
-  try {await env.ready();assert.equal(env.receipts[0]?.reason,'input_submitted');assert.equal(env.clicks(),1);assert.equal(env.browser.__liveArchiveModerationV1.getStatus().moderation_enabled,false);}
-  finally {env.dispose();}
+test('manual message can submit while automatic moderation is disabled, including when Douyin tab is hidden behind AI Studio',async()=>{
+  for (const hidden of [false, true]) {
+    const env=environment({manual:true,hidden,command:{command:'fill_and_submit',action_id:'manual-test',text:'手动消息'}});
+    try {await env.ready();assert.equal(env.receipts[0]?.reason,'input_submitted');assert.equal(env.clicks(),1);assert.equal(env.browser.__liveArchiveModerationV1.getStatus().moderation_enabled,false);}
+    finally {env.dispose();}
+  }
 });
 
 test('textarea fills once, duplicate commands return cached receipt without rewriting', async () => {

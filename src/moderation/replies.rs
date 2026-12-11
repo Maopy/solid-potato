@@ -3,8 +3,6 @@ use super::{decision, timeline::Timeline};
 use anyhow::{Context, Result, bail};
 use serde::Serialize;
 use serde_json::{Value, json};
-use std::sync::{Arc, OnceLock};
-use tokio::sync::Semaphore;
 
 #[derive(Clone, Serialize)]
 pub struct Suggestion {
@@ -29,7 +27,6 @@ impl Advice {
         }
     }
 }
-static REQUESTS: OnceLock<Arc<Semaphore>> = OnceLock::new();
 
 pub fn request(timeline: Timeline, id: &str) -> Result<Advice> {
     let context = timeline.reply_context(id)?;
@@ -37,9 +34,7 @@ pub fn request(timeline: Timeline, id: &str) -> Result<Advice> {
         return Ok(advice);
     }
     let config = decision::Config::discover()?.context("本地建议服务未配置")?;
-    let permit = REQUESTS
-        .get_or_init(|| Arc::new(Semaphore::new(1)))
-        .clone()
+    let permit = decision::request_semaphore()
         .try_acquire_owned()
         .map_err(|_| anyhow::anyhow!("正在处理另一条回复建议，请稍后重试"))?;
     let pending = Advice::pending(!context["host_speech"].as_array().unwrap().is_empty());

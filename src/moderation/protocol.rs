@@ -295,6 +295,7 @@ pub fn sanitize(event: &ProbeEvent) -> ProbeEvent {
         ],
         "member.entered" => &[
             "supporter_title",
+            "fan_level",
             "label",
             "internal_room_id",
             "recipient_user_id",

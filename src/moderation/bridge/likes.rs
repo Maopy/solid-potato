@@ -15,6 +15,31 @@ impl ProbeBridge {
             bail!("invalid like scope");
         }
         self.authorize(bearer, &scope.connection_id, &scope.binding_id)?;
+        if self.scope.platform() != "douyin" {
+            if let Some(reported) = scope.room_identity.as_deref() {
+                if !crate::moderation::events::valid_user_id(reported)
+                    || reported.trim().is_empty()
+                    || reported.trim() != reported
+                {
+                    bail!("invalid room identity");
+                }
+                let profile_likes = self.room_profiles.get(reported).map(|p| p.likes.clone());
+                let session = self
+                    .sessions
+                    .get_mut(&scope.connection_id)
+                    .expect("authorized session");
+                match session.room_identity.as_deref() {
+                    Some(existing) if existing != reported => bail!("直播间已切换"),
+                    None => {
+                        session.room_identity = Some(reported.to_owned());
+                        if let Some(likes) = profile_likes {
+                            session.profile.likes = likes;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
         let likes = self.sessions[&scope.connection_id].profile.likes.clone();
         if self.draining || !likes.enabled {
             bail!("likes unavailable");
@@ -35,11 +60,7 @@ impl ProbeBridge {
         };
         if likes.mode == "continuous" {
             let now = Instant::now();
-            let cadence = Duration::from_millis(if self.scope.platform() == "douyin" {
-                33
-            } else {
-                likes.interval_ms
-            });
+            let cadence = Duration::from_millis(likes.interval_ms);
             let session = self
                 .sessions
                 .get_mut(&scope.connection_id)
@@ -52,7 +73,7 @@ impl ProbeBridge {
                 session.last_like_grant = Some(now);
             }
             return Ok(
-                json!({"claimed":claimed,"period_end_ms":chrono::Utc::now().timestamp_millis()+cadence.as_millis() as i64,"batch_count":1}),
+                json!({"claimed":claimed,"period_end_ms":chrono::Utc::now().timestamp_millis()+cadence.as_millis() as i64,"batch_count":1,"interval_ms":cadence.as_millis() as u64}),
             );
         }
         let now = chrono::Local::now();
@@ -123,15 +144,19 @@ impl ProbeBridge {
             .sessions
             .get_mut(&scope.connection_id)
             .expect("authorized session");
+        if self.scope.platform() != "douyin"
+            && scope
+                .room_identity
+                .as_deref()
+                .is_some_and(|reported| session.room_identity.as_deref() != Some(reported))
+        {
+            bail!("直播间已切换");
+        }
         let likes = &session.profile.likes;
         if self.draining || !likes.enabled || likes.mode != "clock" {
             bail!("clock likes unavailable");
         }
-        let cadence = Duration::from_millis(if self.scope.platform() == "douyin" {
-            33
-        } else {
-            likes.interval_ms
-        });
+        let cadence = Duration::from_millis(likes.interval_ms);
         let now = Instant::now();
         let claimed = session.clock_like_remaining > 0
             && session

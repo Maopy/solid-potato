@@ -187,6 +187,20 @@ fn wechat_clock_like_claim_requires_identity_and_uses_room_config() {
             .claim_like_period(unbound["token"].as_str().unwrap(), claim)
             .is_err()
     );
+    assert!(bridge.waits_for_room_identity());
+    let late_claim:LikeClaim=serde_json::from_value(json!({"v":1,"connection_id":unbound["connection_id"],"binding_id":unbound["binding_id"],"page_url":"https://channels.weixin.qq.com/web/pages/live","room_identity":"host-late","initial":true})).unwrap();
+    assert_eq!(
+        bridge
+            .claim_like_period(unbound["token"].as_str().unwrap(), late_claim)
+            .unwrap()["claimed"],
+        true
+    );
+    let wrong_room:LikeClaim=serde_json::from_value(json!({"v":1,"connection_id":unbound["connection_id"],"binding_id":unbound["binding_id"],"page_url":"https://channels.weixin.qq.com/web/pages/live","room_identity":"other-host","initial":false})).unwrap();
+    assert!(
+        bridge
+            .claim_like_period(unbound["token"].as_str().unwrap(), wrong_room)
+            .is_err()
+    );
 }
 
 #[test]
@@ -277,4 +291,68 @@ async fn external_yaml_changes_reach_active_and_new_douyin_rooms() {
     let new = hub.bootstrap("https://live.douyin.com/456").unwrap();
     assert_eq!(new["likes"]["interval_ms"], 350);
     hub.stop().await.unwrap();
+}
+
+#[test]
+fn supporter_welcome_options_persist_and_clear_via_room_settings_patch() {
+    use live_archive_core::moderation::{
+        bridge::{ProbeBridge, RoomRulesPatch},
+        journal::ProbeJournal,
+        protocol::ProbeScope,
+    };
+    use serde_json::{Value, json};
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("douyin.yml");
+    std::fs::write(&path, source()).unwrap();
+    let mut bridge = ProbeBridge::new(
+        ProbeScope::from_room_url("https://live.douyin.com/123".parse().unwrap()).unwrap(),
+        ProbeJournal::open(&dir.path().join("journal.sqlite3")).unwrap(),
+    );
+    bridge.set_config_path(path.clone());
+    let boot = bridge
+        .bootstrap_for_room(&bridge.relay_token.clone(), None)
+        .unwrap();
+    let boot: Value = serde_json::from_str(
+        boot.split("const BOOT = ")
+            .nth(1)
+            .unwrap()
+            .split(";\n")
+            .next()
+            .unwrap(),
+    )
+    .unwrap();
+    bridge
+        .hello(
+            serde_json::from_value(json!({
+                "v": 1,
+                "ticket": boot["ticket"],
+                "page_url": "https://live.douyin.com/123",
+                "document_id": "doc",
+                "adapter_id": "douyin.live_page"
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+
+    let patch: RoomRulesPatch = serde_json::from_value(json!({
+        "supporter_star_guardian": false,
+        "supporter_min_fansclub_level": 12
+    }))
+    .unwrap();
+    bridge.patch_room_rules("123", patch, None).unwrap();
+    let reloaded = ModerationConfig::load(&path).unwrap();
+    let p = &reloaded.resolved_room_profiles["123"];
+    assert!(!p.rules.supporter_star_guardian);
+    assert_eq!(p.rules.supporter_min_fansclub_level, Some(12));
+
+    let clear_patch: RoomRulesPatch = serde_json::from_value(json!({
+        "supporter_min_fansclub_level": null
+    }))
+    .unwrap();
+    bridge.patch_room_rules("123", clear_patch, None).unwrap();
+    let reloaded2 = ModerationConfig::load(&path).unwrap();
+    let p2 = &reloaded2.resolved_room_profiles["123"];
+    assert!(!p2.rules.supporter_star_guardian);
+    assert_eq!(p2.rules.supporter_min_fansclub_level, None);
 }

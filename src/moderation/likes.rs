@@ -12,6 +12,8 @@ pub struct LikeClaim {
     pub binding_id: String,
     pub page_url: String,
     #[serde(default)]
+    pub room_identity: Option<String>,
+    #[serde(default)]
     pub input_ready: Option<bool>,
     #[serde(default = "default_initial")]
     pub initial: bool,
@@ -43,7 +45,7 @@ impl Default for LikeConfig {
         Self {
             enabled: false,
             mode: "continuous".into(),
-            interval_ms: 800,
+            interval_ms: 100,
             every_minutes: 10,
             batch_count: 200,
             missed: "catch_up_once".into(),
@@ -54,7 +56,7 @@ impl Default for LikeConfig {
 impl LikeConfig {
     pub fn validate(&self, _platform: &str) -> Result<()> {
         if !matches!(self.mode.as_str(), "continuous" | "clock")
-            || !(100..=60000).contains(&self.interval_ms)
+            || !(50..=60000).contains(&self.interval_ms)
             || self.every_minutes == 0
             || self.every_minutes > 60
             || 60 % self.every_minutes != 0
@@ -65,7 +67,7 @@ impl LikeConfig {
             })
         {
             bail!(
-                "invalid likes config: mode=continuous/clock, interval_ms=100..60000, every_minutes must divide 60, batch_count=1..10000, missed=skip/catch_up_once"
+                "invalid likes config: mode=continuous/clock, interval_ms=50..60000, every_minutes must divide 60, batch_count=1..10000, missed=skip/catch_up_once"
             );
         }
         Ok(())
@@ -96,7 +98,11 @@ mod tests {
         c.interval_ms = 300;
         c.validate("douyin").unwrap();
         c.mode = "continuous".into();
+        c.interval_ms = 50;
         c.validate("wechat_channels").unwrap();
+        c.interval_ms = 49;
+        assert!(c.validate("wechat_channels").is_err());
+        c.interval_ms = 100;
         c.batch_count = 0;
         assert!(c.validate("wechat_channels").is_err());
     }

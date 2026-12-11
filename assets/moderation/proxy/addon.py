@@ -171,7 +171,7 @@ async def request(flow: http.HTTPFlow):
         bridge_path = "/v1/bootstrap"
         body = json.dumps({"room_identity": identity} if isinstance(identity, str) and len(identity) <= 256 else {}).encode("utf-8")
         bearer, origin = CONFIG["relay_token"], ""
-    elif endpoint in ("control", "speech", "hello", "events", "raw", "poll", "results", "delivery", "goodbye") and flow.request.method == "POST":
+    elif endpoint in ("control", "speech", "hello", "events", "raw", "likes/claim", "likes/tick", "poll", "results", "delivery", "goodbye") and flow.request.method == "POST":
         if flow.request.headers.get("origin") != "https://" + CONFIG["host"]:
             return
         if flow.request.headers.get("content-type", "").split(";")[0] != "application/json":

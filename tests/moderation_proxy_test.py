@@ -242,10 +242,18 @@ class ProxyTests(unittest.IsolatedAsyncioTestCase):
         await module["request"](route)
         self.assertEqual(route.response.status_code, 200)
         self.assertEqual(calls, [("/v1/hello", b"{}", "pageToken", base)])
+        for like_endpoint in ("likes/claim", "likes/tick"):
+            like_flow = flow(CONFIG["prefix"] + like_endpoint)
+            like_flow.request.host = "channels.weixin.qq.com"
+            like_flow.request.headers["referer"] = base + "/web/pages/live?private=query"
+            like_flow.request.headers["origin"] = base
+            await module["request"](like_flow)
+            self.assertEqual(like_flow.response.status_code, 200)
+            self.assertEqual(calls[-1], ("/v1/" + like_endpoint, b"{}", "pageToken", base))
         route.request.headers["origin"] = "https://live.douyin.com"
         await module["request"](route)
         self.assertEqual(route.response.status_code, 403)
-        self.assertEqual(len(calls), 1)
+        self.assertEqual(len(calls), 3)
 
     async def test_bridge_failure_returns_local_503(self):
         module = addon()

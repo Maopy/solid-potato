@@ -64,7 +64,7 @@ timed_messages:
 likes:
   enabled: true
   mode: clock
-  interval_ms: 800
+  interval_ms: 100
   every_minutes: 10
   batch_count: 200
   missed: catch_up_once

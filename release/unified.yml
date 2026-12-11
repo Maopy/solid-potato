@@ -6,7 +6,8 @@ douyin_userscript:
   enabled: true
   port: 2025
   key_file: ../../.live-archive-userscript-key
-directory: ../data/unified
+# 固定用户数据目录，升级或删除程序目录不会删除日志；也可填写自定义绝对路径。
+directory: '@user-data'
 injection:
   system_proxy: true
   proxy_port: 2024

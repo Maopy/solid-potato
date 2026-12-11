@@ -45,8 +45,123 @@ impl CandidatePreviewConfig {
         Ok(())
     }
 }
+#[derive(Default)]
+struct ComboCount {
+    messages: BTreeMap<String, (u64, Option<u64>)>,
+}
+impl ComboCount {
+    fn observe(&mut self, id: &str, reward: u64, combo: Option<u64>) {
+        let entry = self.messages.entry(id.into()).or_insert((reward, combo));
+        entry.0 = entry.0.max(reward);
+        entry.1 = match (entry.1, combo) {
+            (Some(a), Some(b)) => Some(a.max(b)),
+            (a, b) => a.or(b),
+        };
+    }
+    fn total(&self) -> u64 {
+        let max_combo = self
+            .messages
+            .values()
+            .filter_map(|(_, c)| *c)
+            .max()
+            .unwrap_or(0);
+        let max_reward = self.messages.values().map(|(r, _)| *r).max().unwrap_or(0);
+        if max_combo > 0 {
+            let without_combo = self
+                .messages
+                .values()
+                .filter(|(_, c)| c.is_none())
+                .map(|(r, _)| *r)
+                .fold(0u64, u64::saturating_add);
+            max_combo.max(max_reward).saturating_add(without_combo)
+        } else {
+            self.messages
+                .values()
+                .map(|(r, _)| *r)
+                .fold(0u64, u64::saturating_add)
+                .max(1)
+        }
+    }
+}
+#[derive(Default)]
+struct CandidateGift {
+    unit_value: Option<u64>,
+    combos: BTreeMap<String, ComboCount>,
+    standalone: Vec<(String, u64, Option<u64>)>,
+}
+impl CandidateGift {
+    fn observe(
+        &mut self,
+        id: &str,
+        combo_id: Option<&str>,
+        unit_value: Option<u64>,
+        reward: u64,
+        combo: Option<u64>,
+    ) {
+        self.unit_value = self.unit_value.max(unit_value);
+        if let Some(cid) = combo_id {
+            let mut merged_reward = reward;
+            let mut merged_combo = combo;
+            if let Some(idx) = self.standalone.iter().position(|(mid, _, _)| mid == id) {
+                let (_, prev_r, prev_c) = self.standalone.remove(idx);
+                merged_reward = merged_reward.max(prev_r);
+                merged_combo = match (prev_c, merged_combo) {
+                    (Some(a), Some(b)) => Some(a.max(b)),
+                    (a, b) => a.or(b),
+                };
+            }
+            self.combos
+                .entry(cid.into())
+                .or_default()
+                .observe(id, merged_reward, merged_combo);
+        } else if let Some(group) = self
+            .combos
+            .values_mut()
+            .find(|g| g.messages.contains_key(id))
+        {
+            group.observe(id, reward, combo);
+        } else if let Some(existing) = self.standalone.iter_mut().find(|(mid, _, _)| mid == id) {
+            existing.1 = existing.1.max(reward);
+            existing.2 = match (existing.2, combo) {
+                (Some(a), Some(b)) => Some(a.max(b)),
+                (a, b) => a.or(b),
+            };
+        } else {
+            self.standalone.push((id.into(), reward, combo));
+        }
+    }
+    fn total_count(&self) -> u64 {
+        let combo_total = self
+            .combos
+            .values()
+            .map(ComboCount::total)
+            .fold(0u64, u64::saturating_add);
+        let mut reward_sum = 0u64;
+        let mut max_combo = 0u64;
+        let mut prev_positive_combo: Option<u64> = None;
+        for (_, reward, combo) in &self.standalone {
+            if *combo == Some(0) && prev_positive_combo == Some(*reward) {
+                prev_positive_combo = None;
+                continue;
+            }
+            reward_sum = reward_sum.saturating_add(*reward);
+            if let Some(c) = combo.filter(|c| *c > 0) {
+                max_combo = max_combo.max(c);
+                prev_positive_combo = Some(c);
+            } else {
+                prev_positive_combo = None;
+            }
+        }
+        combo_total.saturating_add(reward_sum.max(max_combo)).max(1)
+    }
+    fn total_value(&self) -> Option<u64> {
+        self.unit_value
+            .map(|v| v.saturating_mul(self.total_count()))
+    }
+}
 struct Pending {
     unit_value: Option<u64>,
+    gifts: BTreeMap<String, CandidateGift>,
     nickname: String,
     names: Vec<String>,
     ids: HashSet<String>,
@@ -342,15 +457,29 @@ impl CandidatePreview {
                 .unwrap_or_else(|| "这位观众".into()),
             names: vec![],
             unit_value: None,
+            gifts: BTreeMap::new(),
             ids: HashSet::new(),
             due: now,
             overflow: false,
             sources: vec![],
             last_at: now,
         });
-        pending.unit_value = pending
-            .unit_value
-            .max(super::gift_text::valid_unit_value(p["unit_value"].as_u64()));
+        let unit_value = super::gift_text::valid_unit_value(p["unit_value"].as_u64());
+        let gift_id = p["gift_id"].as_str().expect("validated gift_id");
+        let combo_id = p["combo_id"].as_str().filter(|s| valid_id(s) && *s != "0");
+        let reward_count = p["reward_product_count"].as_u64().expect("validated count");
+        let combo_count = p
+            .get("combo_product_count")
+            .and_then(Value::as_u64)
+            .filter(|n| *n <= 1_000_000);
+        pending.unit_value = pending.unit_value.max(unit_value);
+        pending.gifts.entry(gift_id.into()).or_default().observe(
+            id,
+            combo_id,
+            unit_value,
+            reward_count,
+            combo_count,
+        );
         pending.due = now.saturating_add(5000);
         pending.ids.insert(id.into());
         pending.last_at = now;
@@ -387,7 +516,12 @@ impl CandidatePreview {
             .into_iter()
             .map(|user| {
                 let p = self.pending.remove(&user).expect("pending");
-                let text = self.gift_text.render_for(&user,super::events::clean_text(&p.nickname,12),p.names.join("、"),p.overflow,p.unit_value).expect("validated template values");
+                let total_value = p
+                    .gifts
+                    .values()
+                    .filter_map(CandidateGift::total_value)
+                    .reduce(u64::saturating_add);
+                let text = self.gift_text.render_for(&user,super::events::clean_text(&p.nickname,12),p.names.join("、"),p.overflow,total_value).expect("validated template values");
                 if text.chars().count()>self.max_text_chars {
                     self.note("text_too_long");
                     return self.remember(json!({"kind":"gift_candidate_skipped","at_ms":now,"user_id":user,"recipient_user_id":self.target,"reason":"text_too_long","send_chat":false,"fill_input":false}));
@@ -395,7 +529,7 @@ impl CandidatePreview {
                 self.note("draft_generated");
                 self.remember(
                     json!({"kind":"gift_candidate_draft","at_ms":now,"user_id":user,
-                "recipient_user_id":self.target,"text":text,"max_unit_value":p.unit_value,"wording_basis":"highest_unit_value","candidate_messages":p.ids.len(),
+                "recipient_user_id":self.target,"text":text,"max_unit_value":p.unit_value,"total_value":total_value,"wording_basis":"total_gift_value","candidate_messages":p.ids.len(),
                 "quantity_mode":"unknown","confidence":"candidate","live_eligible":false,
                 "room_verified":false,"send_chat":false,"fill_input":false,
                 "source_messages":p.sources,"last_candidate_at_ms":p.last_at,"due_at_ms":p.due}),

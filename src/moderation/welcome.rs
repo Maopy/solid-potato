@@ -141,6 +141,7 @@ impl CandidateWelcomes {
                 .payload
                 .get("supporter_title")
                 .and_then(|value| serde_json::from_value::<SupporterTitle>(value.clone()).ok())
+                .filter(|title| *title != SupporterTitle::Fansclub)
                 .map(|title| (title.label().to_owned(), json!(title)))
                 .or_else(|| {
                     self.supporter_min_fansclub_level.and_then(|min| {

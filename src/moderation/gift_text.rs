@@ -15,6 +15,7 @@ pub struct GiftVariation {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ValueTier {
+    #[serde(alias = "min_total_value", alias = "min_value")]
     pub min_unit_value: u64,
     pub templates: Vec<String>,
 }
@@ -80,7 +81,7 @@ impl GiftText {
         nickname: String,
         gift_list: String,
         overflow: bool,
-        unit_value: Option<u64>,
+        gift_value: Option<u64>,
     ) -> Result<String> {
         let nickname = self.nicknames.get(user).cloned().unwrap_or(nickname);
         let values = HashMap::from([("nickname", nickname), ("gift_list", gift_list)]);
@@ -92,7 +93,7 @@ impl GiftText {
         let mut text = if overflow {
             self.overflow.render(&values)?
         } else {
-            let pool = valid_unit_value(unit_value)
+            let pool = gift_value
                 .and_then(|v| {
                     self.pools
                         .iter()

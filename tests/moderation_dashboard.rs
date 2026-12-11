@@ -281,12 +281,42 @@ async fn wechat_rooms_have_independent_dashboard_and_page_controls() {
             .status(),
         200
     );
+    assert_eq!(
+        request("api/like-burst", json!({"id":b,"count":0}))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        422
+    );
+    assert_eq!(
+        request("api/like-burst", json!({"id":b,"count":10001}))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        422
+    );
+    let burst_resp = request("api/like-burst", json!({"id":b,"count":250}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(burst_resp.status(), 200);
+    let burst_body: Value = burst_resp.json().await.unwrap();
+    let burst_id = burst_body["request_id"].as_str().unwrap().to_owned();
+    assert_eq!(burst_body["count"], 250);
     {
         let mut bridge = controller.tasks["main"].server.bridge.lock().unwrap();
         for (index, hello) in connections.iter().enumerate() {
             let poll: Poll = serde_json::from_value(json!({"v":1,"connection_id":hello["connection_id"],"binding_id":hello["binding_id"],"page_url":page})).unwrap();
             let result = bridge.poll(hello["token"].as_str().unwrap(), poll).unwrap();
             assert_eq!(result["recording_request"].is_string(), index == 1);
+            if index == 1 {
+                assert_eq!(result["like_burst"]["id"], burst_id);
+                assert_eq!(result["like_burst"]["count"], 250);
+            } else {
+                assert!(result["like_burst"].is_null());
+            }
         }
         let relay = bridge.relay_token.clone();
         let script = bridge.bootstrap_for_room(&relay, Some("host-a")).unwrap();

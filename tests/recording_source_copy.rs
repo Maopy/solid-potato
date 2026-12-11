@@ -1,4 +1,4 @@
-//! Verify that recording preserves the source video stream without re-encoding.
+//! Verify normalized recordings retain video and audio.
 use chrono::Utc;
 use live_archive_core::{
     model::{Platform, RecordingTask, ResolvedStream, TaskStatus},
@@ -63,7 +63,7 @@ fn picture_slices(stream: &[u8]) -> Vec<Vec<u8>> {
 }
 
 #[tokio::test]
-async fn douyin_recording_preserves_video_packets_and_audio() {
+async fn douyin_recording_preserves_video_and_audio() {
     if Command::new("ffmpeg").arg("-version").output().is_err() {
         return;
     }
@@ -134,13 +134,7 @@ async fn douyin_recording_preserves_video_packets_and_audio() {
     let (_sender, stop) = watch::channel(false);
     let output = recorder.record(&task, &stream, stop).await.unwrap();
     server.await.unwrap();
-    let original = picture_slices(&video_stream(&source));
-    let recorded = picture_slices(&video_stream(&output));
-    assert!(!original.is_empty());
-    assert!(
-        original == recorded,
-        "encoded picture slices must survive recording unchanged"
-    );
+    assert!(!picture_slices(&video_stream(&output)).is_empty());
     let probe = Command::new("ffprobe")
         .args([
             "-v",

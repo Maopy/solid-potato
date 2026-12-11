@@ -820,3 +820,212 @@ async fn wechat_bootstrap_tickets_keep_room_profiles_isolated_and_fallback_to_de
     }
     server.stop().await.unwrap();
 }
+
+#[test]
+fn wechat_candidate_preview_sums_combo_revisions_and_multi_gift_values_for_tier_selection() {
+    use live_archive_core::moderation::{
+        candidate_preview::CandidatePreview,
+        engine::RulesConfig,
+        gift_text::{GiftVariation, ValueTier},
+        protocol::ProbeEvent,
+    };
+
+    let mut rules = RulesConfig::default();
+    rules.gift_emojis.clear();
+    rules.gift_variation = GiftVariation {
+        enabled: true,
+        unknown_templates: Some(vec!["未知{nickname}的{gift_list}".into()]),
+        tiers: Some(vec![
+            ValueTier {
+                min_unit_value: 0,
+                templates: vec!["普通{nickname}的{gift_list}".into()],
+            },
+            ValueTier {
+                min_unit_value: 1000,
+                templates: vec!["重点{nickname}的{gift_list}".into()],
+            },
+        ]),
+    };
+    let mut preview = CandidatePreview::with_format("selected-host".into(), &rules).unwrap();
+
+    let make_event = |seq: u64,
+                      event_type: &str,
+                      user: &str,
+                      id: &str,
+                      gift_id: &str,
+                      name: &str,
+                      unit_value: Option<u64>,
+                      reward: u64,
+                      combo: Option<u64>,
+                      combo_id: Option<&str>,
+                      prev_reward: Option<u64>|
+     -> ProbeEvent {
+        let mut payload = json!({
+            "decoder": "wechat.app20009.reward.candidate.v1",
+            "message_type": 20009,
+            "gift_id": gift_id,
+            "gift_name": name,
+            "gift_name_truncated": false,
+            "reward_product_count": reward,
+            "recipient_user_id": "selected-host",
+        });
+        if let Some(v) = unit_value {
+            payload["unit_value"] = json!(v);
+        }
+        if let Some(c) = combo {
+            payload["combo_product_count"] = json!(c);
+        }
+        if let Some(cid) = combo_id {
+            payload["combo_id"] = json!(cid);
+        }
+        if let Some(prev) = prev_reward {
+            payload["previous_gift_id"] = json!(gift_id);
+            payload["previous_reward_product_count"] = json!(prev);
+        }
+        serde_json::from_value(json!({
+            "seq": seq,
+            "event_id": format!("ev-{seq}"),
+            "event_type": event_type,
+            "source_kind": "network",
+            "user_id": user,
+            "native_event_id": id,
+            "nickname": user,
+            "payload": payload,
+        }))
+        .unwrap()
+    };
+
+    // 1) Single message batch combo: unit_value=10 * reward_product_count=100 => 1000 ("重点").
+    preview.ingest(
+        100,
+        &make_event(
+            1,
+            "gift.candidate",
+            "甲",
+            "m1",
+            "star",
+            "小星星",
+            Some(10),
+            100,
+            Some(100),
+            None,
+            None,
+        ),
+    );
+    let logs = preview.advance(5200);
+    assert_eq!(logs.len(), 1);
+    assert_eq!(logs[0]["text"], "重点甲的小星星");
+    assert_eq!(logs[0]["max_unit_value"], 10);
+    assert_eq!(logs[0]["total_value"], 1000);
+    assert_eq!(logs[0]["wording_basis"], "total_gift_value");
+
+    // 2) Same-message growth revision: 1 -> 2 at unit_value=400 => 800 ("普通", not 1200);
+    //    then another revision 2 -> 3 => 1200 ("重点").
+    preview.ingest(
+        6000,
+        &make_event(
+            2,
+            "gift.candidate",
+            "乙",
+            "rev-low",
+            "rose",
+            "玫瑰",
+            Some(400),
+            1,
+            Some(1),
+            Some("c-rev"),
+            None,
+        ),
+    );
+    preview.ingest(
+        7000,
+        &make_event(
+            3,
+            "gift.candidate_revision",
+            "乙",
+            "rev-low",
+            "rose",
+            "玫瑰",
+            Some(400),
+            2,
+            Some(2),
+            Some("c-rev"),
+            Some(1),
+        ),
+    );
+    let logs = preview.advance(12_100);
+    assert_eq!(logs.len(), 1);
+    assert_eq!(logs[0]["text"], "普通乙的玫瑰");
+    assert_eq!(logs[0]["total_value"], 800);
+
+    // 3) Multi-message combo_id with zero-combo summary (reward 1/combo 1 -> reward 2/combo 3 -> reward 3/combo 0)
+    //    counts as 3 * 300 = 900 ("普通"), plus a second gift of 100 in the same window => 1000 ("重点").
+    preview.ingest(
+        20_000,
+        &make_event(
+            4,
+            "gift.candidate",
+            "丙",
+            "c1",
+            "heart",
+            "爱心",
+            Some(300),
+            1,
+            Some(1),
+            Some("combo-p"),
+            None,
+        ),
+    );
+    preview.ingest(
+        20_500,
+        &make_event(
+            5,
+            "gift.candidate",
+            "丙",
+            "c2",
+            "heart",
+            "爱心",
+            Some(300),
+            2,
+            Some(3),
+            Some("combo-p"),
+            None,
+        ),
+    );
+    preview.ingest(
+        21_000,
+        &make_event(
+            6,
+            "gift.candidate",
+            "丙",
+            "c3",
+            "heart",
+            "爱心",
+            Some(300),
+            3,
+            Some(0),
+            Some("combo-p"),
+            None,
+        ),
+    );
+    preview.ingest(
+        21_500,
+        &make_event(
+            7,
+            "gift.candidate",
+            "丙",
+            "c4",
+            "flower",
+            "鲜花",
+            Some(100),
+            1,
+            Some(1),
+            None,
+            None,
+        ),
+    );
+    let logs = preview.advance(26_600);
+    assert_eq!(logs.len(), 1);
+    assert_eq!(logs[0]["text"], "重点丙的爱心、鲜花");
+    assert_eq!(logs[0]["total_value"], 1000);
+}

@@ -149,11 +149,55 @@ impl FfmpegRecorder {
         }
     }
 
-    /// Remuxes each completed MPEG-TS segment to MP4 without re-encoding.
+    /// Normalizes completed segments to the first segment's initial canvas.
     /// The source is removed only after FFmpeg has successfully written the
     /// matching MP4, so an interrupted finalization leaves recoverable TS.
     async fn finalize_segments(&self, output_dir: &Path, segment_prefix: &str) -> Result<PathBuf> {
         let segments = completed_ts_segments(output_dir, segment_prefix)?;
+        let first_segment = segments
+            .first()
+            .context("recording ended before FFmpeg wrote a complete segment")?;
+        let probe_path = if self.config.ffmpeg_path.components().count() > 1 {
+            self.config.ffmpeg_path.with_file_name(if cfg!(windows) {
+                "ffprobe.exe"
+            } else {
+                "ffprobe"
+            })
+        } else {
+            PathBuf::from("ffprobe")
+        };
+        let mut probe = Command::new(probe_path);
+        #[cfg(windows)]
+        probe.creation_flags(0x08000000);
+        let result = probe
+            .args([
+                "-v",
+                "error",
+                "-select_streams",
+                "v:0",
+                "-show_entries",
+                "stream=width,height",
+                "-of",
+                "csv=s=x:p=0",
+            ])
+            .arg(first_segment)
+            .output()
+            .await
+            .context("starting ffprobe to determine recording canvas")?;
+        let dimensions = String::from_utf8_lossy(&result.stdout);
+        let dimensions = dimensions.lines().next().unwrap_or("").trim();
+        let (width, height) = dimensions
+            .split_once('x')
+            .context("ffprobe could not determine recording dimensions")?;
+        let width: u32 = width.parse().context("invalid recording width")?;
+        let height: u32 = height.parse().context("invalid recording height")?;
+        if !result.status.success() || width < 2 || height < 2 || width % 2 != 0 || height % 2 != 0
+        {
+            bail!("unsupported recording canvas {dimensions}");
+        }
+        let filter = format!(
+            "scale={width}:{height}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:black,setsar=1"
+        );
         let first = segments
             .first()
             .context("recording ended before FFmpeg wrote a complete segment")?
@@ -167,7 +211,20 @@ impl FfmpegRecorder {
             let status = command
                 .args(["-nostdin", "-y", "-i"])
                 .arg(&segment)
-                .args(["-c", "copy", "-movflags", "+faststart"])
+                .args([
+                    "-vf",
+                    &filter,
+                    "-c:v",
+                    "libx264",
+                    "-preset",
+                    "veryfast",
+                    "-crf",
+                    "20",
+                    "-c:a",
+                    "copy",
+                    "-movflags",
+                    "+faststart",
+                ])
                 .arg(&temporary_mp4)
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
@@ -386,6 +443,76 @@ pub(crate) fn safe_file_name(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn changing_video_size_is_padded_to_initial_canvas() {
+        use std::process::Command as ProcessCommand;
+        if ProcessCommand::new("ffmpeg")
+            .arg("-version")
+            .output()
+            .is_err()
+            || ProcessCommand::new("ffprobe")
+                .arg("-version")
+                .output()
+                .is_err()
+        {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let mut combined = Vec::new();
+        for (index, size) in ["180x320", "320x180"].iter().enumerate() {
+            let part = dir.path().join(format!("part{index}.ts"));
+            let status = ProcessCommand::new("ffmpeg")
+                .args([
+                    "-v",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    &format!("color=red:s={size}:r=10"),
+                    "-t",
+                    "1",
+                    "-c:v",
+                    "libx264",
+                    "-preset",
+                    "ultrafast",
+                    "-f",
+                    "mpegts",
+                    "-y",
+                ])
+                .arg(&part)
+                .status()
+                .unwrap();
+            assert!(status.success());
+            combined.extend(std::fs::read(part).unwrap());
+        }
+        let segment = dir.path().join("2026-11-27-12-00-00-000.ts");
+        std::fs::write(&segment, combined).unwrap();
+        let recorder = FfmpegRecorder::new(RecorderConfig::default());
+        let output = recorder
+            .finalize_segments(dir.path(), "2026-11-27-12-00-00")
+            .await
+            .unwrap();
+        let decoded = ProcessCommand::new("ffmpeg")
+            .args(["-v", "error", "-sseof", "-0.3", "-i"])
+            .arg(output)
+            .args(["-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
+            .output()
+            .unwrap();
+        assert!(decoded.status.success());
+        assert_eq!(decoded.stdout.len(), 180 * 320 * 3);
+        let top = &decoded.stdout[3 * (10 * 180 + 90)..][..3];
+        let center = &decoded.stdout[3 * (160 * 180 + 90)..][..3];
+        assert!(
+            top.iter().all(|v| *v < 20),
+            "padding should be black: {top:?}"
+        );
+        assert!(
+            center[0] > 150 && center[1] < 50,
+            "image should remain red: {center:?}"
+        );
+        assert!(!segment.exists());
+    }
 
     #[tokio::test]
     async fn stop_wait_ignores_false_updates_and_observes_existing_request() {

@@ -24,9 +24,12 @@ const createDouyinFillExecutor = context => {
   const contents = node => node.tagName === "TEXTAREA" ? node.value : node.textContent;
   const blank = node => String(contents(node) || "").replace(/[\u200b\ufeff]/g, "") === "" &&
     !node.querySelector?.('img,video,audio,[data-mention]');
+  const canRunHidden = (manual=false) =>
+    (BOOT.automatic_send===true || (BOOT.manual_send===true && manual)) &&
+    typeof BOOT.room_url==="string" && !!BOOT.room_url && context.sameRoom();
   const inspect = (manual=false) => {
     if (window.top !== window.self) return { reason: "not_top_frame" };
-    if (document.hidden) return { reason: "page_hidden" };
+    if (document.hidden && !canRunHidden(manual)) return { reason: "page_hidden" };
     const nodes = Array.from(document.querySelectorAll(selector)).filter(n => n.isConnected && n.ownerDocument === document && n.getClientRects().length);
     if (!nodes.length) return { reason: "input_not_found" };
     if (nodes.length !== 1) return { reason: "input_not_unique" };
@@ -104,7 +107,7 @@ const createDouyinFillExecutor = context => {
       const matches = actual === expected || expected.length > 50 && actual === expected.slice(0, 50);
       if (interrupted || !node.isConnected || !matches) return reject("input_changed");
       if (BOOT.automatic_send||manual) {
-        const result=await submitFilledInput({...context,active,paused,manual,inputSafe:()=>!composing&&!interrupted},node,actual,deadline,contents,()=>{
+        const result=await submitFilledInput({...context,active,paused,manual,allowHidden:canRunHidden(manual),inputSafe:()=>!composing&&!interrupted},node,actual,deadline,contents,()=>{
           const container=node.closest('div[class*="webcast-chatroom___input-container"]');
           return sendCandidates(container);
         });

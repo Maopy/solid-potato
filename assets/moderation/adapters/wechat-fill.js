@@ -1,6 +1,6 @@
 // Unique visible live-page editor; explicit opt-in submits with its local comment button.
 const createWechatFillExecutor = context => {
-  let composing=false,lastReason=null,lastSendButtonCount=null,lastSendTarget=null,lastOpenAt=-Infinity,lastOpenReason=null;
+  let composing=false,lastReason=null,lastSendButtonCount=null,lastSendTarget=null,lastOpenAt=-Infinity,lastOpenReason=null,autoOpened=false;
   const start=()=>{composing=true;},end=()=>{composing=false;};
   document.addEventListener('compositionstart',start,true);document.addEventListener('compositionend',end,true);
   const contents=n=>n.tagName==='TEXTAREA'?n.value:n.textContent;
@@ -51,8 +51,8 @@ const createWechatFillExecutor = context => {
     const labels=chatSubmitCandidates(entries[0],'聊一聊');
     if(labels.length>1){lastOpenReason='opener_not_unique';return;}
     const entry=labels[0]||entries[0];
-    try{entry.click();await new Promise(resolve=>setTimeout(resolve,0));lastOpenReason=inspect(manual).node?'input_opened':'opener_no_editor';}
-    catch(_){lastOpenReason='opener_error';}
+    try{entry.click();await new Promise(resolve=>setTimeout(resolve,0));const opened=!!inspect(manual).node;autoOpened=opened;lastOpenReason=opened?'input_opened':'opener_no_editor';}
+    catch(_){autoOpened=false;lastOpenReason='opener_error';}
   };
   const execute=async(command,elapsed)=>{
     const reject=reason=>{lastReason=reason;return {outcome:'rejected',reason};};
@@ -82,7 +82,11 @@ const createWechatFillExecutor = context => {
       const targets=findSendButtons(node);
       lastSendButtonCount=targets.length;lastSendTarget=targets.length===1?String(targets[0].tagName||'').toLowerCase():null;
       if(BOOT.automatic_send||manual){
+        const wasAutoOpened=autoOpened;autoOpened=false;
         const result=await submitFilledInput({...context,active,paused,sameRoom:room,manual,inputSafe:()=>!composing},node,command.text,deadline,contents,()=>findSendButtons(node));
+        if(wasAutoOpened&&result.outcome==='submitted'){
+          setTimeout(()=>{try{if(node.isConnected&&document.activeElement===node&&!composing&&String(contents(node)||'').replace(/[\u200b\ufeff]/g,'')==='')node.blur?.();}catch(_){}},50);
+        }
         lastReason=result.reason;return result;
       }
       lastReason='input_filled';return {outcome:'filled',reason:'input_filled'};

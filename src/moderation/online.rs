@@ -144,8 +144,34 @@ impl OnlinePreview {
                 combo_end: e.payload["combo_end"].as_bool().unwrap_or(false),
             }),
             "member.entered" => {
-                if let Some(title) = e.payload.get("supporter_title") {
-                    EventKind::SupporterEntered(serde_json::from_value(title.clone())?)
+                let title = e
+                    .payload
+                    .get("supporter_title")
+                    .map(|v| serde_json::from_value::<SupporterTitle>(v.clone()))
+                    .transpose()?
+                    .filter(|t| *t != SupporterTitle::Fansclub);
+                let fan_level = e
+                    .payload
+                    .get("fan_level")
+                    .and_then(|v| v.as_u64())
+                    .and_then(|lv| u32::try_from(lv).ok())
+                    .filter(|&lv| (1..=100_000).contains(&lv));
+                let cfg = self.engine.config();
+                let star_match = cfg.supporter_star_guardian
+                    && matches!(title, Some(SupporterTitle::StarGuardian));
+                let super_fan_match = matches!(title, Some(SupporterTitle::SuperFan));
+                let fan_match = cfg
+                    .supporter_min_fansclub_level
+                    .is_some_and(|min| fan_level.is_some_and(|lv| lv >= min));
+                if cfg.supporter_welcome_enabled && (star_match || super_fan_match || fan_match) {
+                    let resolved = if star_match {
+                        SupporterTitle::StarGuardian
+                    } else if super_fan_match {
+                        SupporterTitle::SuperFan
+                    } else {
+                        SupporterTitle::Fansclub
+                    };
+                    EventKind::SupporterEntered(resolved)
                 } else {
                     EventKind::Welcome
                 }

@@ -32,9 +32,16 @@ fn dashboard_manual_message_is_scoped_to_selected_douyin_room() {
     let a = "https://live.douyin.com/123";
     let b = "https://live.douyin.com/456";
     let boot = hub.bootstrap(a).unwrap();
-    let ha=hub.dispatch(a,"hello","",json!({"v":1,"ticket":boot["ticket"],"page_url":a,"document_id":"manual-doc","adapter_id":"douyin.live_page","client_version":env!("CARGO_PKG_VERSION")})).unwrap();
+    let ha=hub.dispatch(a,"hello","",json!({"v":1,"ticket":boot["ticket"],"page_url":a,"document_id":"manual-doc","adapter_id":"douyin.live_page","client_version":"0.6.1"})).unwrap();
     let hb = connect(&hub, b, &hub.bootstrap(b).unwrap());
-    assert!(hub.send_message("dy-123", "仅发送到甲").is_ok());
+    assert!(
+        hub.send_message("dy-123", "仅发送到甲").is_ok(),
+        "compatible >=0.5.14 script continues sending across app version bumps"
+    );
+    assert!(
+        hub.send_message("dy-456", "旧无版本号脚本拒绝").is_err(),
+        "pre-0.5.14 script without manual_send is rejected"
+    );
     let pa = hub
         .dispatch(a, "poll", ha["token"].as_str().unwrap(), scope(a, &ha))
         .unwrap();

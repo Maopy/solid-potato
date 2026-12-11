@@ -136,6 +136,7 @@ pub struct Rule {
 #[serde(default, deny_unknown_fields)]
 pub struct SupporterRule {
     pub enabled: bool,
+    pub star_guardian: bool,
     pub template: Option<String>,
     pub min_fansclub_level: Option<u32>,
 }
@@ -143,6 +144,7 @@ impl Default for SupporterRule {
     fn default() -> Self {
         Self {
             enabled: true,
+            star_guardian: true,
             template: None,
             min_fansclub_level: None,
         }
@@ -445,6 +447,7 @@ impl ModerationConfig {
             gift_nicknames: self.nickname_mapping.users.clone(),
             welcome_enabled: self.rules.welcome.enabled,
             supporter_welcome_enabled: self.rules.supporter_welcome.enabled,
+            supporter_star_guardian: self.rules.supporter_welcome.star_guardian,
             supporter_min_fansclub_level: self.rules.supporter_welcome.min_fansclub_level,
             supporter_welcome_template: self
                 .rules

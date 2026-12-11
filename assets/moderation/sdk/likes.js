@@ -1,17 +1,17 @@
 // Page-side opt-in scheduling. Never tied to moderation or recording switches.
 const createLikeScheduler=(config,io)=>{
-  let enabled=false,nextMark=null,remaining=0,queued=false,queuedCount=0,batchAttempts=0,total=0,batches=0,busy=false,lastAction=-Infinity,lastNow=0,reason='disabled',epoch=0,initialClaim=false;
+  let enabled=false,nextMark=null,remaining=0,queued=false,queuedCount=0,batchAttempts=0,total=0,batches=0,busy=false,lastAction=-Infinity,retryAfter=-Infinity,lastNow=0,reason='disabled',epoch=0,initialClaim=false,intervalMs=config.interval_ms,burstCount=0;
   const claimed=new Set();
   const nextAfter=now=>{const d=new Date(now);d.setMinutes((Math.floor(d.getMinutes()/config.every_minutes)+1)*config.every_minutes,0,0);return d.getTime();};
   const begin=(count=config.batch_count)=>{remaining=count;batchAttempts=0;batches++;};
   const release=()=>io.release?.();
-  const setEnabled=value=>{release();epoch++;enabled=!!value;remaining=0;queued=false;queuedCount=0;lastAction=-Infinity;lastNow=io.now();initialClaim=enabled;nextMark=enabled&&config.mode==='clock'?(io.claim?lastNow:nextAfter(lastNow)):null;reason=enabled?null:'disabled';};
+  const setEnabled=value=>{release();epoch++;enabled=!!value;remaining=0;queued=false;queuedCount=0;lastAction=-Infinity;retryAfter=-Infinity;burstCount=0;intervalMs=config.interval_ms;lastNow=io.now();initialClaim=enabled;nextMark=enabled&&config.mode==='clock'?(io.claim?lastNow:nextAfter(lastNow)):null;reason=enabled?null:'disabled';};
   const step=async()=>{
     if(!enabled)return;
     if(!io.inRoom()){setEnabled(false);reason='room_changed';return;}
     if(busy)return;
     const now=io.now();
-    if(now<lastNow-1000){release();remaining=0;queued=false;nextMark=config.mode==='clock'?(io.claim?now:nextAfter(now)):null;lastAction=-Infinity;}lastNow=now;
+    if(now<lastNow-1000){release();remaining=0;queued=false;nextMark=config.mode==='clock'?(io.claim?now:nextAfter(now)):null;lastAction=-Infinity;retryAfter=-Infinity;burstCount=0;}lastNow=now;
     if(!io.visible()){release();reason='page_hidden';return;}
     if(io.ready&&!io.ready()){release();reason=io.reason?.()||'target_unavailable';return;}
     if(config.mode==='clock'){
@@ -35,6 +35,7 @@ const createLikeScheduler=(config,io)=>{
     }
     let clockGrant=false;
     if(config.mode==='clock'&&io.tick){
+      if(now<retryAfter)return;
       const generation=epoch;busy=true;
       try{
         const result=await io.tick();
@@ -42,24 +43,33 @@ const createLikeScheduler=(config,io)=>{
         if(typeof result.claimed!=='boolean'||result.batch_count!==1)throw Error('invalid clock grant');
         if(!result.claimed){reason='waiting_interval';return;}
         clockGrant=true;
-      }catch(_){if(enabled&&epoch===generation)reason='backend_unavailable';return;}
+      }catch(_){if(enabled&&epoch===generation){reason='backend_unavailable';retryAfter=now+1000;}return;}
       finally{busy=false;}
-    }else if(config.mode==='continuous'&&io.claim){
+    }else if(config.mode==='continuous'&&io.claim&&initialClaim){
+      if(now<retryAfter)return;
       const generation=epoch;busy=true;
       try{
-        const result=await io.claim(initialClaim);
+        const result=await io.claim(true);
         if(!enabled||epoch!==generation||!io.inRoom()||!io.visible())return;
         if(typeof result.claimed!=='boolean'||result.batch_count!==1)throw Error('invalid continuous grant');
+        if(Number.isSafeInteger(result.interval_ms)&&result.interval_ms>=33&&result.interval_ms<=60000)intervalMs=result.interval_ms;
         initialClaim=false;
         if(!result.claimed){reason='waiting_interval';return;}
-      }catch(_){if(enabled&&epoch===generation)reason='backend_unavailable';return;}
+      }catch(_){if(enabled&&epoch===generation){reason='backend_unavailable';retryAfter=now+1000;}return;}
       finally{busy=false;}
-    }else if(now-lastAction<config.interval_ms)return;
+    }else{
+      const burstPause=config.burst_size&&intervalMs<config.burst_pause_ms?config.burst_pause_ms:0;
+      if(burstPause&&now-lastAction>=burstPause)burstCount=0;
+      const waitMs=burstPause&&burstCount>=config.burst_size?burstPause:intervalMs;
+      if(now-lastAction<waitMs)return;
+    }
     busy=true;const generation=epoch;
     try{
       const success=await io.action(()=>enabled&&epoch===generation&&io.inRoom()&&io.visible());
       if(success){
-        total++;lastAction=io.now();reason=null;
+        const actionAt=io.now();
+        if(config.burst_size&&actionAt-lastAction>=(config.burst_pause_ms||Infinity))burstCount=0;
+        total++;lastAction=actionAt;burstCount++;reason=null;
       }else {release();reason=io.reason?.()||'target_unavailable';}
       if(enabled&&epoch===generation&&config.mode==='clock'&&(success||clockGrant)){remaining--;batchAttempts++;if(!remaining&&queued){queued=false;begin(queuedCount||config.batch_count);queuedCount=0;}else if(!remaining)release();}
     }catch(_){setEnabled(false);reason='click_error';}
@@ -93,57 +103,97 @@ const findWechatLikeTarget=(doc,win,isVisible)=>{
   const controls=[...matches].filter(n=>![...matches].some(other=>other!==n&&other.contains(n)));
   return controls.length===1?controls[0]:null;
 };
+const findDouyinLikeTarget=(doc,isVisible)=>{
+  const native=Array.from(doc.querySelectorAll('#LikeLayout')).filter(isVisible);
+  return native.length===1?native[0]:null;
+};
 const createLikeController=config=>{
   const isDouyin=BOOT.adapter_id==='douyin.live_page';
-  // Douyin's native Z handler consumes keyboard auto-repeat events. It does not
-  // start its own repeat timer on the first keydown. Keep this cadence separate
-  // from the WeChat mouse-click interval, and release only when the hold ends.
-  const scheduleConfig=isDouyin?{...config,interval_ms:33}:config;
+  // WeChat aggregates rapid clicks via a ~600ms trailing debounce and rejects
+  // oversized batches with Ret=-200136; flush every 7 fast clicks with an 800ms pause.
+  // Douyin sends one complete Z key press per like at config.interval_ms.
+  const scheduleConfig=isDouyin?config:{...config,burst_size:7,burst_pause_ms:800};
   const key='live-archive-like-target:'+location.origin+location.pathname;
   let selector=config.target_selector||'',picked=null,picking=false,selectionTimer=null,lastReason=null,roomIdentity=null;
-  const currentIdentity=()=>{if(isDouyin)return BOOT.room_url;try{const [error,profile]=window.WXU?.check_live_existing?.({silence:true})||[];if(error)return null;return profile?.username||profile?.contact?.username||profile?.author?.username||null;}catch(_){return null;}};
+  const currentIdentity=()=>{if(isDouyin)return BOOT.room_url;try{const [error,profile]=window.WXU?.check_live_existing?.({silence:true})||[];if(error)return null;return profile?.contact?.username||profile?.username||profile?.author?.username||null;}catch(_){return null;}};
   if(!selector)try{selector=window.localStorage?.getItem(key)||'';}catch(_){}
   const insidePanel=n=>!!n?.closest?.('#live-archive-assistant,#live-archive-moderation-panel');
   const visible=n=>{
     if(!n||!n.isConnected||n===document.body||n===document.documentElement||insidePanel(n)||n.matches?.('input,textarea,[contenteditable="true"],a[href]')||n.disabled||n.closest?.('[hidden],[inert],[aria-hidden="true"],[aria-disabled="true"]'))return false;
     const r=n.getBoundingClientRect(),style=window.getComputedStyle(n);
     if(!r.width||!r.height||style.display==='none'||style.visibility==='hidden'||style.opacity==='0')return false;
-    const top=document.elementFromPoint?.(r.left+r.width/2,r.top+r.height/2);
-    return !document.elementFromPoint||!!top&&(n===top||n.contains(top));
+    if(!document.elementFromPoint)return true;
+    const top=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+    if(!top)return false;
+    if(n===top||n.contains(top))return true;
+    // Floating cheer hearts/combo badges spawn inside .cheers__wrp over the button center;
+    // Douyin's #PlayerLayout hosts transparent danmaku/tip overlays above #LikeLayout.
+    const container=isDouyin?n.closest?.('#PlayerLayout'):n.closest?.('.cheers__wrp');
+    return !!container&&container.contains(top)&&!insidePanel(top);
   };
+  let readyNode=null;
   const target=()=>{
-    if(!config.target_selector){const native=findWechatLikeTarget(document,window,visible);if(native){lastReason=null;return native;}}
+    if(!config.target_selector){
+      const native=isDouyin?findDouyinLikeTarget(document,visible):findWechatLikeTarget(document,window,visible);
+      if(native){lastReason=null;return native;}
+    }
     if(picked&&visible(picked))return picked;
-    const query=selector||'button[aria-label="点赞"],[role="button"][aria-label="点赞"],button[title="点赞"],[role="button"][title="点赞"]';
+    const query=selector||(isDouyin?'#LikeLayout':'button[aria-label="点赞"],[role="button"][aria-label="点赞"],button[title="点赞"],[role="button"][title="点赞"]');
     let nodes;try{nodes=Array.from(document.querySelectorAll(query)).filter(visible);}catch(_){lastReason='invalid_selector';return null;}
     if(nodes.length!==1){lastReason=nodes.length?'target_not_unique':'target_not_found';return null;}
     lastReason=null;return nodes[0];
   };
-  let heldNode=null;
-  const keyOptions={key:'z',code:'KeyZ',keyCode:90,which:90,bubbles:true,cancelable:true};
-  const releaseZ=()=>{const node=heldNode;heldNode=null;if(node)node.dispatchEvent(new window.KeyboardEvent('keyup',{...keyOptions,repeat:false}));};
-  const editorFocused=()=>{const n=document.activeElement;return n?.isContentEditable||n?.matches?.('input,textarea,select,iframe,[role="textbox"]')||n?.closest?.('[contenteditable="true"],[role="textbox"]');};
+  const editorFocused=()=>{const n=document.activeElement;return n?.isContentEditable||n?.matches?.('input,textarea,select,iframe,[role="textbox"],[role="combobox"]')||n?.closest?.('[contenteditable="true"],[role="textbox"],[role="combobox"]');};
+  let lastDouyinClickAt=-Infinity;
   const gesture=async active=>{
+    const cached=readyNode;readyNode=null;
     if(!active())return false;
-    const focused=document.activeElement;
     if(editorFocused()){lastReason='input_busy';return false;}
     if(isDouyin){
-      const node=document.body;
-      if(!node||typeof window.KeyboardEvent!=='function'){lastReason='keyboard_unavailable';return false;}
-      if(heldNode&&heldNode!==node)releaseZ();
-      const repeat=heldNode===node;heldNode=node;
-      node.dispatchEvent(new window.KeyboardEvent('keydown',{...keyOptions,repeat}));
+      if(insidePanel(document.activeElement))try{document.activeElement.blur?.();}catch(_){}
+      const node=(document.body&&document.body.isConnected!==false)?document.body:(document.activeElement||document);
+      if(!node||typeof node.dispatchEvent!=='function'||typeof window.KeyboardEvent!=='function'){lastReason='keyboard_unavailable';return false;}
+      const options={key:'z',code:'KeyZ',keyCode:90,which:90,bubbles:true,cancelable:true,composed:true,repeat:false};
+      const pressOnce=async()=>{
+        const down=new window.KeyboardEvent('keydown',options);
+        try{node.dispatchEvent(down);await new Promise(resolve=>setTimeout(resolve,20));}
+        finally{node.dispatchEvent(new window.KeyboardEvent('keyup',options));}
+        return !!down.defaultPrevented;
+      };
+      const handled=await pressOnce();
+      if(handled){lastReason=null;return true;}
+      if(typeof document.hasFocus==='function'&&!document.hasFocus()){
+        const surface=document.querySelector?.('#LikeLayout > div')||document.querySelector?.('#LikeLayout')?.firstElementChild;
+        if(surface&&visible(surface)&&typeof window.MouseEvent==='function'){
+          const clickSurface=()=>{
+            const r=surface.getBoundingClientRect();
+            surface.dispatchEvent(new window.MouseEvent('click',{bubbles:true,cancelable:true,view:window,detail:1,button:0,clientX:r.left+r.width/2,clientY:r.top+r.height/2}));
+            lastDouyinClickAt=Date.now();
+          };
+          if(Date.now()-lastDouyinClickAt>=450){
+            clickSurface();
+            if(!active()){lastReason=null;return false;}
+            await new Promise(resolve=>setTimeout(resolve,60));
+            if(!active()){lastReason=null;return false;}
+          }
+          clickSurface();
+          lastReason=null;return true;
+        }
+      }
+      if(Number(scheduleConfig.interval_ms)>=450){
+        if(!active()){lastReason=null;return false;}
+        await new Promise(resolve=>setTimeout(resolve,60));
+        if(!active()){lastReason=null;return false;}
+        await pressOnce();
+      }
       lastReason=null;return true;
     }
-    const node=target();if(!node)return false;
-    const click=()=>{const r=node.getBoundingClientRect();node.dispatchEvent(new window.MouseEvent('click',{bubbles:true,cancelable:true,view:window,clientX:r.left+r.width/2,clientY:r.top+r.height/2}));};
-    click();
+    const node=cached?.isConnected?cached:target();if(!node)return false;
+    const r=node.getBoundingClientRect();
+    node.dispatchEvent(new window.MouseEvent('click',{bubbles:true,cancelable:true,view:window,detail:1,button:0,clientX:r.left+r.width/2,clientY:r.top+r.height/2}));
     return true;
   };
-  const engine=createLikeScheduler(scheduleConfig,{now:()=>Date.now(),inRoom:()=>sameRoom()&&!sdk.getStatus().stopped&&(!roomIdentity||currentIdentity()===roomIdentity),visible:()=>!document.hidden&&!picking&&(!isDouyin||!document.hasFocus||document.hasFocus()),ready:()=>{if(editorFocused()){lastReason='input_busy';return false;}return isDouyin||!!target();},claim:BOOT.like_period_ledger?initial=>sdk.claimLikePeriod(initial):undefined,tick:BOOT.like_period_ledger&&!isDouyin?()=>sdk.claimLikeAction():undefined,action:gesture,release:releaseZ,reason:()=>lastReason});
-  const releaseOnFocus=()=>{if(editorFocused())releaseZ();};
-  const releaseOnHidden=()=>{if(document.hidden)releaseZ();};
-  if(isDouyin){document.addEventListener('focusin',releaseOnFocus,true);document.addEventListener('visibilitychange',releaseOnHidden);window.addEventListener('blur',releaseZ);window.addEventListener('pagehide',releaseZ);}
+  const engine=createLikeScheduler(scheduleConfig,{now:()=>Date.now(),inRoom:()=>sameRoom()&&!sdk.getStatus().stopped&&(!roomIdentity||currentIdentity()===roomIdentity),visible:()=>!document.hidden&&!picking,ready:()=>{readyNode=null;if(editorFocused()){lastReason='input_busy';return false;}if(isDouyin)return !!(document.body||document.activeElement||document)&&typeof window.KeyboardEvent==='function';readyNode=target();return !!readyNode;},claim:BOOT.like_period_ledger?initial=>{readyNode=null;return sdk.claimLikePeriod(initial,isDouyin?undefined:roomIdentity);}:undefined,action:gesture,reason:()=>lastReason});
   const selectionEvents=['pointerdown','pointerup','mousedown','mouseup','click','dblclick'];
   const stopPicking=()=>{picking=false;clearTimeout(selectionTimer);for(const event of selectionEvents)document.removeEventListener(event,select,true);document.removeEventListener('keydown',escape,true);};
   const escape=e=>{if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();stopPicking();}};
@@ -181,19 +231,60 @@ const createLikeController=config=>{
     for(const event of selectionEvents)document.addEventListener(event,select,true);
     document.addEventListener('keydown',escape,true);
   };
-  const timer=setInterval(()=>engine.step(),isDouyin?33:100);
+  const timerMs=Math.max(16,Math.min(100,Math.floor(scheduleConfig.interval_ms/3)));
+  const timer=setInterval(()=>engine.step(),timerMs);
+  const burstIntervalMs=Math.max(10,Number(scheduleConfig.interval_ms)||100);
+  const burstSize=Number(scheduleConfig.burst_size)||0;
+  const burstPauseMs=Number(scheduleConfig.burst_pause_ms)||0;
+  let burstRemaining=0,burstRunning=false,burstTimer=null,burstDisposed=false,burstIdentity=null,burstBatchSent=0;
+  const stopBurst=()=>{burstRemaining=0;burstRunning=false;burstBatchSent=0;clearTimeout(burstTimer);burstTimer=null;};
+  const runBurstStep=async()=>{
+    if(burstDisposed||!burstRunning)return;
+    if(burstRemaining<=0||!sameRoom()||sdk.getStatus().stopped||(burstIdentity&&currentIdentity()!==burstIdentity)){stopBurst();return;}
+    if(document.hidden||picking||editorFocused()){burstTimer=setTimeout(()=>void runBurstStep(),Math.max(100,burstIntervalMs));return;}
+    const ok=await gesture(()=>!burstDisposed&&burstRunning&&sameRoom()&&!sdk.getStatus().stopped&&!document.hidden&&!picking);
+    if(!burstDisposed&&burstRunning){
+      if(ok){
+        burstRemaining-=1;
+        burstBatchSent+=1;
+        if(burstRemaining<=0){stopBurst();return;}
+        const pause=burstSize>0&&burstBatchSent>=burstSize?(burstBatchSent=0,Math.max(burstIntervalMs,burstPauseMs)):burstIntervalMs;
+        burstTimer=setTimeout(()=>void runBurstStep(),pause);
+      }else{
+        burstTimer=setTimeout(()=>void runBurstStep(),Math.max(150,burstIntervalMs));
+      }
+    }
+  };
+  const triggerBurst=rawCount=>{
+    const count=Math.max(0,Math.min(10000,Math.floor(Number(rawCount)||0)));
+    if(!count||burstDisposed)return 0;
+    burstIdentity=currentIdentity();
+    burstRemaining=Math.min(10000,burstRemaining+count);
+    if(!burstRunning){burstRunning=true;burstBatchSent=0;void runBurstStep();}
+    return burstRemaining;
+  };
   return {setEnabled:value=>{if(value){roomIdentity=currentIdentity();if(!roomIdentity)throw Error('等待当前直播间资料就绪');if(picking)throw Error('请先完成点赞按钮定位');if(!BOOT.like_period_ledger)throw Error('请升级并连接支持点赞控制的新版后台');if(!isDouyin&&!target())throw Error('未识别到原生点赞按钮，请重新打开直播页');}engine.setEnabled(value);if(value)void engine.step();},pick,
-    getStatus:()=>({...engine.getStatus(),picking,key_held:!!heldNode,repeat_interval_ms:isDouyin?33:null,target_ready:isDouyin||!!target(),target_reason:lastReason,selector: isDouyin?null:selector}),
-    dispose:()=>{stopPicking();clearInterval(timer);engine.dispose();if(isDouyin){document.removeEventListener('focusin',releaseOnFocus,true);document.removeEventListener('visibilitychange',releaseOnHidden);window.removeEventListener('blur',releaseZ);window.removeEventListener('pagehide',releaseZ);}}};
+    triggerBurst,
+    getStatus:()=>({...engine.getStatus(),picking,key_held:false,repeat_interval_ms:null,target_ready:isDouyin?typeof window.KeyboardEvent==='function':!!target(),target_reason:lastReason,selector: isDouyin?null:selector}),
+    dispose:()=>{burstDisposed=true;stopBurst();stopPicking();clearInterval(timer);engine.dispose();}};
 };
 if(typeof BOOT!=='undefined'){
   let likesSignature=JSON.stringify(BOOT.likes||null);
+  let burstController=null;
+  const getBurstController=()=>{
+    if(sdk.likes)return sdk.likes;
+    if(!burstController)burstController=createLikeController(BOOT.likes||{enabled:false,every_minutes:10,batch_count:200,interval_ms:100,missed:'catch_up_once'});
+    return burstController;
+  };
   if(BOOT.likes?.enabled)sdk.likes=createLikeController(BOOT.likes);
+  sdk.triggerLikeBurst=count=>getBurstController().triggerBurst(count);
   sdk.applyLikesConfig=config=>{
     if(!config||JSON.stringify(config)===likesSignature)return;
     const active=!!sdk.likes?.getStatus().enabled;
-    sdk.likes?.dispose();sdk.likes=null;BOOT.likes=config;likesSignature=JSON.stringify(config);
+    sdk.likes?.dispose();sdk.likes=null;
+    burstController?.dispose();burstController=null;
+    BOOT.likes=config;likesSignature=JSON.stringify(config);
     if(config.enabled){sdk.likes=createLikeController(config);if(active){try{sdk.likes.setEnabled(true);}catch(_){}}}
   };
-  sdk.onDispose(()=>sdk.likes?.dispose());
+  sdk.onDispose(()=>{sdk.likes?.dispose();burstController?.dispose();});
 }

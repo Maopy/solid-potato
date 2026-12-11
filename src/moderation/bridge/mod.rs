@@ -24,6 +24,7 @@ mod candidate;
 mod drafts;
 mod media_and_raw;
 
+pub use dashboard::AiRoomSnapshot;
 pub use room_settings::RoomRulesPatch;
 
 struct Ticket {
@@ -111,11 +112,13 @@ pub struct ProbeBridge {
     speech_request: Option<(String, String, Instant)>,
     speech_feedback: Option<String>,
     speech_feedback_connection: Option<String>,
+    like_burst_request: Option<(String, String, u32, Instant)>,
     anchor_name: Option<String>,
     config_path: Option<std::path::PathBuf>,
     config_source: Option<Vec<u8>>,
     config_checked: Instant,
     config_error: Option<String>,
+    ai_hub: Option<super::ai::AiHub>,
 }
 
 fn token() -> String {
@@ -180,12 +183,18 @@ impl ProbeBridge {
             speech_request: None,
             speech_feedback: None,
             speech_feedback_connection: None,
+            like_burst_request: None,
             anchor_name: None,
             config_path: None,
             config_source: None,
             config_checked: Instant::now(),
             config_error: None,
+            ai_hub: None,
         }
+    }
+
+    pub fn set_ai_hub(&mut self, hub: super::ai::AiHub) {
+        self.ai_hub = Some(hub);
     }
 
     pub fn configure_keywords(&mut self, config: super::keywords::KeywordConfig) -> Result<()> {
@@ -956,7 +965,26 @@ impl ProbeBridge {
         self.total_events += new_count;
         let timeline = self.sessions[&batch.connection_id].timeline.clone();
         for event in sanitized.iter().filter(|e| e.seq > acked) {
-            timeline.observe(event);
+            let own_sent = {
+                let session = &self.sessions[&batch.connection_id];
+                (self.delivery.actor_user_id.is_some()
+                    && event.user_id == self.delivery.actor_user_id)
+                    || event.payload["content"].as_str().is_some_and(|text| {
+                        session
+                            .fill
+                            .as_ref()
+                            .is_some_and(|fill| fill.is_own_text(text))
+                            || session
+                                .manual_fill
+                                .as_ref()
+                                .is_some_and(|fill| fill.is_own_text(text))
+                    })
+            };
+            if let Some(entry) = timeline.observe_entry_with_own(event, own_sent) {
+                if !self.draining {
+                    self.notify_ai_chat(&batch.connection_id, &entry);
+                }
+            }
         }
         let last = sanitized.last().expect("nonempty validated").seq.max(acked);
         self.sessions
@@ -1044,6 +1072,16 @@ impl ProbeBridge {
                 .candidate_preview
                 .as_ref()
                 .is_some_and(|p| p.status(now)["pending_users"].as_u64().unwrap_or(0) > 0);
+        let dash_id = self.dashboard_room_id_for(&poll.connection_id);
+        let room_key = self.ai_room_key_for(&poll.connection_id, &dash_id);
+        let ai_periodic = self
+            .ai_hub
+            .as_ref()
+            .is_some_and(|hub| hub.is_periodic_ai_mode(&room_key));
+        let session = self
+            .sessions
+            .get_mut(&poll.connection_id)
+            .expect("authorized");
         let timed_ready = !paused
             && account_ready
             && poll.input_ready == Some(true)
@@ -1053,7 +1091,26 @@ impl ProbeBridge {
                 .as_ref()
                 .is_some_and(|f| f.ready_for_timed(now));
         let mut timed_logs = vec![];
-        if let Some(text) = session.timed.tick(now, timed_ready) {
+        if ai_periodic {
+            if session.timed.check_and_consume_window(now, !paused) {
+                if let Some(hub) = &self.ai_hub {
+                    let cfg = session.timed.config();
+                    let anchor = session.anchor_name.clone().or_else(|| self.anchor_name.clone());
+                    let label = anchor.clone().unwrap_or_else(|| dash_id.clone());
+                    hub.trigger_periodic(super::ai::PeriodicTrigger {
+                        dashboard_room_id: dash_id,
+                        room_key,
+                        platform: self.scope.platform().to_owned(),
+                        room_label: label,
+                        anchor_name: anchor,
+                        interval_seconds: cfg.interval_seconds,
+                        min_comments: cfg.min_comments,
+                        seed_messages: cfg.messages.clone(),
+                        timeline: session.timeline.clone(),
+                    });
+                }
+            }
+        } else if let Some(text) = session.timed.tick(now, timed_ready) {
             let id = format!("timed-{}", Uuid::new_v4());
             timed_logs.extend(session.fill.as_mut().expect("timed fill enabled").enqueue(
                 now,
@@ -1132,7 +1189,7 @@ impl ProbeBridge {
             (Value::Null, Vec::new())
         };
         Ok(
-            json!({"v":VERSION,"mode":if self.automatic_send {"fill_and_send"} else if self.fill_preview {"fill_only"} else {"observe"},"commands":commands,"fill":fill,"manual_pending":self.sessions[&poll.connection_id].manual_fill.as_ref().map(|f|f.status()["pending"].clone()).unwrap_or(json!(0)),"send_chat":self.automatic_send,"rules":rules,"previews":previews,"candidate_preview":self.candidate_status(&poll.connection_id),"timed_messages":self.sessions[&poll.connection_id].timed.status(now),"keyword_replies":self.sessions[&poll.connection_id].keywords.status(),"likes_config":self.sessions[&poll.connection_id].profile.likes,"moderation_control":self.control_status_for(&poll.connection_id),"speech_request":self.speech_request.as_ref().filter(|(_,connection,at)|connection==&poll.connection_id && at.elapsed()<Duration::from_secs(15)).map(|(id,_,_)|id),"recording_request":self.recording_request.as_ref().filter(|(_,connection,at)|connection==&poll.connection_id && at.elapsed()<Duration::from_secs(15)).map(|(id,_,_)|id)}),
+            json!({"v":VERSION,"mode":if self.automatic_send {"fill_and_send"} else if self.fill_preview {"fill_only"} else {"observe"},"commands":commands,"fill":fill,"manual_pending":self.sessions[&poll.connection_id].manual_fill.as_ref().map(|f|f.status()["pending"].clone()).unwrap_or(json!(0)),"send_chat":self.automatic_send,"rules":rules,"previews":previews,"candidate_preview":self.candidate_status(&poll.connection_id),"timed_messages":self.sessions[&poll.connection_id].timed.status(now),"keyword_replies":self.sessions[&poll.connection_id].keywords.status(),"likes_config":self.sessions[&poll.connection_id].profile.likes,"moderation_control":self.control_status_for(&poll.connection_id),"speech_request":self.speech_request.as_ref().filter(|(_,connection,at)|connection==&poll.connection_id && at.elapsed()<Duration::from_secs(15)).map(|(id,_,_)|id),"recording_request":self.recording_request.as_ref().filter(|(_,connection,at)|connection==&poll.connection_id && at.elapsed()<Duration::from_secs(15)).map(|(id,_,_)|id),"like_burst":self.like_burst_request.as_ref().filter(|(_,connection,_,at)|connection==&poll.connection_id && at.elapsed()<Duration::from_secs(15)).map(|(id,_,count,_)|json!({"id":id,"count":count}))}),
         )
     }
 

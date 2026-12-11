@@ -1,6 +1,7 @@
 //! Loopback-only unified controls with SSE push. A per-run bearer stays in the URL fragment.
 use super::{
-    bridge::ProbeBridge,
+    ai::{AiHub, RoomDeliveryStatus},
+    bridge::{AiRoomSnapshot, ProbeBridge},
     control::Controller,
     http::{self, ReadLimits},
     userscript::UserscriptHub,
@@ -63,6 +64,7 @@ impl Dashboard {
         install_url: Option<String>,
     ) -> Result<Self> {
         let hub = controller.userscript.clone();
+        let ai_hub = controller.ai_hub.clone();
         let listener = TcpListener::bind("127.0.0.1:0").await?;
         let address = listener.local_addr()?;
         let token = format!(
@@ -104,6 +106,7 @@ impl Dashboard {
                         let auth = auth.clone();
                         let recordings = recordings.clone();
                         let hub = hub.clone();
+                        let ai_hub = ai_hub.clone();
                         let install_url = install_url.clone();
                         let shutdown = stopped.clone();
                         clients.spawn(async move {
@@ -115,6 +118,7 @@ impl Dashboard {
                                 &rooms,
                                 recordings,
                                 hub,
+                                ai_hub,
                                 install_url,
                                 shutdown,
                             )
@@ -155,6 +159,7 @@ async fn handle(
     rooms: &[Room],
     recordings: Option<DownloadTaskBridge>,
     hub: Option<UserscriptHub>,
+    ai_hub: AiHub,
     install_url: Option<String>,
     shutdown: watch::Receiver<bool>,
 ) -> Result<()> {
@@ -168,7 +173,9 @@ async fn handle(
     let request = match tokio::time::timeout(
         Duration::from_secs(10),
         http::read_request_with(&mut socket, address, limits, |path| {
-            if matches!(path, "/api/deepseek-reply" | "/api/deepseek-key") {
+            if matches!(path, "/api/deepseek-reply" | "/api/deepseek-key")
+                || path.starts_with("/api/ai/")
+            {
                 Some(MAX_DEEPSEEK_BODY_BYTES)
             } else {
                 None
@@ -193,6 +200,15 @@ async fn handle(
         )
         .await;
     }
+    if request.method == "GET" && (request.path == "/ai" || request.path.starts_with("/ai?")) {
+        return http::respond(
+            &mut socket,
+            200,
+            "text/html; charset=utf-8",
+            include_bytes!("../../assets/moderation/ai_studio.html"),
+        )
+        .await;
+    }
 
     let origin = format!("http://{address}");
     if request.bearer != token || (!request.origin.is_empty() && request.origin != origin) {
@@ -207,7 +223,8 @@ async fn handle(
         && !matches!(
             request.path.as_str(),
             "/api/timeline" | "/api/room-settings" | "/api/deepseek-reply"
-        );
+        )
+        && !request.path.starts_with("/api/ai/");
     let result = tokio::time::timeout(
         Duration::from_secs(30),
         dispatch_api(
@@ -218,6 +235,7 @@ async fn handle(
             rooms,
             recordings,
             hub,
+            &ai_hub,
             install_url,
         ),
     )
@@ -287,10 +305,17 @@ async fn dispatch_api(
     rooms: &[Room],
     recordings: Option<DownloadTaskBridge>,
     hub: Option<UserscriptHub>,
+    ai_hub: &AiHub,
     install_url: Option<String>,
 ) -> Result<Value> {
     if method == "GET" && path == "/api/state" {
-        return handle_state(rooms, recordings, hub, install_url).await;
+        return handle_state(rooms, recordings, hub, ai_hub, install_url).await;
+    }
+    if method == "GET" && path == "/api/ai/state" {
+        let rows = collect_room_rows(rooms, hub.as_ref());
+        let mut st = ai_hub.bootstrap_state(&rows)?;
+        st["userscript_install_url"] = json!(install_url);
+        return Ok(st);
     }
     if method == "GET" && path == "/api/deepseek-key" {
         return super::deepseek::key_status();
@@ -299,6 +324,20 @@ async fn dispatch_api(
         bail!("invalid action");
     }
     let body: Value = serde_json::from_slice(body_bytes)?;
+    if path.starts_with("/api/ai/") {
+        let mut out = dispatch_ai_api(path, &body, rooms, hub.as_ref(), ai_hub).await?;
+        if out.get("config").is_some() && out.get("queue").is_some() {
+            out["userscript_install_url"] = json!(install_url);
+        } else if let Some(inner) = out.get_mut("state").and_then(Value::as_object_mut) {
+            inner.insert("userscript_install_url".into(), json!(install_url));
+        }
+        return Ok(out);
+    }
+    if path == "/api/scoring" {
+        let enabled = body["enabled"].as_bool().context("enabled required")?;
+        super::decision::set_enabled(enabled);
+        return Ok(json!({ "scoring_enabled": super::decision::is_enabled() }));
+    }
     if path == "/api/deepseek-key" {
         return match body["action"].as_str() {
             Some("save") => {
@@ -368,12 +407,7 @@ async fn dispatch_api(
     dispatch_direct_room(&mut bridge, path, &body)
 }
 
-async fn handle_state(
-    rooms: &[Room],
-    recordings: Option<DownloadTaskBridge>,
-    hub: Option<UserscriptHub>,
-    install_url: Option<String>,
-) -> Result<Value> {
+fn collect_room_rows(rooms: &[Room], hub: Option<&UserscriptHub>) -> Vec<Value> {
     let mut rows: Vec<_> = rooms
         .iter()
         .flat_map(|r| {
@@ -387,18 +421,46 @@ async fn handle_state(
                 }
             }
             let name = bridge.as_ref().and_then(|b| b.anchor_name());
+            let identity = if r.platform == "douyin" {
+                bridge.as_ref().map(|b| b.scope.room_key.clone())
+            } else {
+                None
+            };
             vec![json!({
                 "id": r.id,
                 "label": name.unwrap_or(&r.label),
                 "anchor_name": name,
+                "room_identity": identity,
+                "timed_summary": bridge.as_ref().map(|b| b.timed_summary()),
                 "url": r.url,
                 "platform": r.platform,
                 "control": bridge.as_ref().map(|b| b.control_status())
             })]
         })
         .collect();
-    if let Some(hub) = &hub {
+    if let Some(hub) = hub {
         rows.extend(hub.rows());
+    }
+    rows
+}
+
+async fn handle_state(
+    rooms: &[Room],
+    recordings: Option<DownloadTaskBridge>,
+    hub: Option<UserscriptHub>,
+    ai_hub: &AiHub,
+    install_url: Option<String>,
+) -> Result<Value> {
+    let mut rows = collect_room_rows(rooms, hub.as_ref());
+    for row in &mut rows {
+        let dash_id = row["id"].as_str().unwrap_or("");
+        let platform = row["platform"].as_str().unwrap_or("");
+        let identity = row["room_identity"].as_str();
+        let anchor = row["anchor_name"].as_str();
+        let room_key = super::ai::config_store::make_room_key(platform, identity, dash_id);
+        row["latest_ai_draft"] = ai_hub
+            .latest_pending_for_room(dash_id, &room_key, anchor, platform)
+            .unwrap_or(Value::Null);
     }
     let downloads = if let Some(t) = &recordings {
         t.list().await
@@ -407,9 +469,307 @@ async fn handle_state(
     };
     Ok(json!({
         "rooms": rows,
+        "ai_enabled": ai_hub.is_enabled(),
+        "ai_unread_count": if ai_hub.is_enabled() { ai_hub.unread_review_count() } else { 0 },
+        "scoring_enabled": super::decision::is_enabled(),
+        "scoring_model": ai_hub.scoring_model_summary(),
         "userscript_install_url": install_url,
         "downloads": downloads
     }))
+}
+
+fn resolve_ai_room(
+    rooms: &[Room],
+    hub: Option<&UserscriptHub>,
+    id: &str,
+) -> Result<AiRoomSnapshot> {
+    for room in rooms.iter().filter(|r| r.platform == "wechat_channels") {
+        let bridge = room
+            .bridge
+            .lock()
+            .map_err(|_| anyhow::anyhow!("bridge unavailable"))?;
+        if let Some(conn) = bridge.dashboard_connection(&room.id, id) {
+            return Ok(bridge.ai_snapshot(id, &room.label, Some(&conn)));
+        }
+    }
+    if let Some(room) = rooms.iter().find(|r| r.id == id) {
+        let bridge = room
+            .bridge
+            .lock()
+            .map_err(|_| anyhow::anyhow!("bridge unavailable"))?;
+        if room.platform == "wechat_channels"
+            && !bridge
+                .dashboard_rooms(&room.id, &room.label, &room.url)
+                .is_empty()
+        {
+            bail!("请选择具体直播间");
+        }
+        return Ok(bridge.ai_snapshot(id, &room.label, None));
+    }
+    let hub = hub.context("直播间未连接或已关闭")?;
+    hub.ai_snapshot(id)
+}
+
+fn send_to_dashboard_room(
+    rooms: &[Room],
+    hub: Option<&UserscriptHub>,
+    id: &str,
+    text: &str,
+) -> Result<Value> {
+    let payload = json!({ "id": id, "text": text });
+    for room in rooms.iter().filter(|r| r.platform == "wechat_channels") {
+        let mut bridge = room
+            .bridge
+            .lock()
+            .map_err(|_| anyhow::anyhow!("bridge unavailable"))?;
+        if let Some(connection) = bridge.dashboard_connection(&room.id, id) {
+            return dispatch_wechat_connection(&mut bridge, &connection, "/api/send-message", &payload);
+        }
+    }
+    if !rooms.iter().any(|r| r.id == id) {
+        let hub = hub.context("直播间未连接或已关闭")?;
+        return dispatch_userscript_room(hub, id, "/api/send-message", &payload);
+    }
+    let room = rooms.iter().find(|r| r.id == id).context("unknown room")?;
+    let mut bridge = room
+        .bridge
+        .lock()
+        .map_err(|_| anyhow::anyhow!("bridge unavailable"))?;
+    if room.platform == "wechat_channels"
+        && !bridge
+            .dashboard_rooms(&room.id, &room.label, &room.url)
+            .is_empty()
+    {
+        bail!("请选择具体直播间");
+    }
+    dispatch_direct_room(&mut bridge, "/api/send-message", &payload)
+}
+
+async fn dispatch_ai_api(
+    path: &str,
+    body: &Value,
+    rooms: &[Room],
+    hub: Option<&UserscriptHub>,
+    ai_hub: &AiHub,
+) -> Result<Value> {
+    match path {
+        "/api/ai/providers" => {
+            let rows = collect_room_rows(rooms, hub);
+            ai_hub.handle_provider_action(body, &rows).await
+        }
+        "/api/ai/settings" => {
+            ai_hub.update_settings(body)?;
+            let rows = collect_room_rows(rooms, hub);
+            ai_hub.bootstrap_state(&rows)
+        }
+        "/api/ai/room-profile" => {
+            let room_key = body["room_key"].as_str().context("room_key required")?;
+            let profile = &body["profile"];
+            ai_hub.update_room_profile(room_key, profile)?;
+            let rows = collect_room_rows(rooms, hub);
+            ai_hub.bootstrap_state(&rows)
+        }
+        "/api/ai/queue" => {
+            let action = body["action"].as_str().context("action required")?;
+            ai_hub.mutate_queue(
+                action,
+                body["draft_id"].as_str(),
+                body["text"].as_str(),
+                body["room_id"].as_str(),
+            )?;
+            let rows = collect_room_rows(rooms, hub);
+            ai_hub.bootstrap_state(&rows)
+        }
+        "/api/ai/generate" => {
+            let skill_id = body["skill_id"].as_str().context("请选择生成场景")?;
+            let universal = body["universal"].as_bool().unwrap_or(false);
+            let rows = collect_room_rows(rooms, hub);
+            let has_douyin = rows.iter().any(|r| r["platform"] == "douyin");
+            let room_id = body["room_id"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+
+            let (dash_id, room_key, platform, label, anchor, seeds, timeline) =
+                if let Some(id) = room_id.filter(|_| !universal) {
+                    let snap = resolve_ai_room(rooms, hub, id)?;
+                    (
+                        Some(snap.dashboard_id),
+                        Some(snap.room_key),
+                        snap.platform,
+                        Some(snap.label),
+                        snap.anchor_name,
+                        snap.seed_messages,
+                        Some(snap.timeline),
+                    )
+                } else {
+                    (
+                        None,
+                        None,
+                        if has_douyin {
+                            "douyin".to_owned()
+                        } else {
+                            "wechat_channels".to_owned()
+                        },
+                        Some("双房通用".to_owned()),
+                        None,
+                        vec![],
+                        None,
+                    )
+                };
+
+            let items = ai_hub
+                .generate_manual(
+                    skill_id,
+                    universal,
+                    dash_id,
+                    room_key,
+                    &platform,
+                    label,
+                    anchor,
+                    body["talent_name"].as_str().map(str::to_owned),
+                    body["dedicate_to"].as_str().map(str::to_owned),
+                    body["user_hint"].as_str().map(str::to_owned),
+                    seeds,
+                    timeline,
+                )
+                .await?;
+            let next_rows = collect_room_rows(rooms, hub);
+            Ok(json!({
+                "items": items,
+                "state": ai_hub.bootstrap_state(&next_rows)?
+            }))
+        }
+        "/api/ai/send" => {
+            let text = body["text"].as_str().context("请输入要发送的文案")?;
+            let draft_id = body["draft_id"].as_str();
+            let raw_ids = body["room_ids"]
+                .as_array()
+                .context("请至少勾选一个要发送的直播间")?;
+            if raw_ids.is_empty() || raw_ids.len() > 8 {
+                bail!("请选择 1 至 8 个目标直播间");
+            }
+            let mut target_ids = Vec::new();
+            for item in raw_ids {
+                let id = item.as_str().context("直播间编号格式无效")?.trim();
+                if !id.is_empty() && !target_ids.iter().any(|x| x == id) {
+                    target_ids.push(id.to_owned());
+                }
+            }
+            if target_ids.is_empty() {
+                bail!("请至少勾选一个要发送的直播间");
+            }
+
+            let mut results = serde_json::Map::new();
+            let mut seen_platforms = std::collections::HashSet::new();
+            for room_id in &target_ids {
+                match resolve_ai_room(rooms, hub, room_id) {
+                    Ok(snap) => {
+                        match ai_hub.prepare_text_for_room(
+                            text,
+                            &snap.room_key,
+                            snap.anchor_name.as_deref(),
+                            &snap.platform,
+                        ) {
+                            Ok(rendered) => {
+                                // Stagger same-platform multi-room dispatch to avoid cross-room anti-spam throttling.
+                                if !seen_platforms.insert(snap.platform.clone()) {
+                                    tokio::time::sleep(Duration::from_millis(1600)).await;
+                                }
+                                match send_to_dashboard_room(rooms, hub, room_id, &rendered) {
+                                    Ok(resp) => {
+                                        let action_id =
+                                            resp["action_id"].as_str().map(str::to_owned);
+                                        ai_hub.record_delivery(
+                                            draft_id,
+                                            text,
+                                            room_id,
+                                            &snap.room_key,
+                                            &rendered,
+                                            RoomDeliveryStatus {
+                                                state: "queued".into(),
+                                                action_id: action_id.clone(),
+                                                error: None,
+                                            },
+                                        );
+                                        results.insert(
+                                            room_id.clone(),
+                                            json!({
+                                                "ok": true,
+                                                "state": "queued",
+                                                "action_id": action_id,
+                                                "rendered_text": rendered,
+                                            }),
+                                        );
+                                    }
+                                    Err(err) => {
+                                        let msg = err.to_string();
+                                        ai_hub.record_delivery(
+                                            draft_id,
+                                            text,
+                                            room_id,
+                                            &snap.room_key,
+                                            &rendered,
+                                            RoomDeliveryStatus {
+                                                state: "error".into(),
+                                                action_id: None,
+                                                error: Some(msg.clone()),
+                                            },
+                                        );
+                                        results.insert(
+                                            room_id.clone(),
+                                            json!({ "ok": false, "error": msg }),
+                                        );
+                                    }
+                                }
+                            }
+                            Err(err) => {
+                                let msg = err.to_string();
+                                ai_hub.record_delivery(
+                                    draft_id,
+                                    text,
+                                    room_id,
+                                    &snap.room_key,
+                                    text,
+                                    RoomDeliveryStatus {
+                                        state: "error".into(),
+                                        action_id: None,
+                                        error: Some(msg.clone()),
+                                    },
+                                );
+                                results.insert(
+                                    room_id.clone(),
+                                    json!({ "ok": false, "error": msg }),
+                                );
+                            }
+                        }
+                    }
+                    Err(err) => {
+                        let msg = if err.to_string() == "unknown room" {
+                            "直播间已关闭或未连接".to_owned()
+                        } else {
+                            err.to_string()
+                        };
+                        results.insert(room_id.clone(), json!({ "ok": false, "error": msg }));
+                    }
+                }
+            }
+            notify_update();
+            let next_rows = collect_room_rows(rooms, hub);
+            Ok(json!({
+                "results": results,
+                "state": ai_hub.bootstrap_state(&next_rows)?
+            }))
+        }
+        _ => bail!("unknown AI action"),
+    }
+}
+
+fn parse_like_burst_count(body: &Value) -> Result<u32> {
+    body["count"]
+        .as_u64()
+        .and_then(|n| u32::try_from(n).ok())
+        .context("count required")
 }
 
 fn dispatch_wechat_connection(
@@ -433,6 +793,7 @@ fn dispatch_wechat_connection(
             body["enabled"].as_bool().context("enabled required")?,
         ),
         "/api/record" => bridge.dashboard_record(connection),
+        "/api/like-burst" => bridge.dashboard_like_burst(connection, parse_like_burst_count(body)?),
         "/api/send-message" => bridge.dashboard_send(
             Some(connection),
             body["text"].as_str().context("text required")?,
@@ -466,6 +827,7 @@ fn dispatch_userscript_room(
             hub.action(id, Some(body["enabled"].as_bool().context("enabled required")?))
         }
         "/api/record" => hub.action(id, None),
+        "/api/like-burst" => hub.like_burst(id, parse_like_burst_count(body)?),
         "/api/send-message" => {
             hub.send_message(id, body["text"].as_str().context("text required")?)
         }
@@ -494,6 +856,7 @@ fn dispatch_direct_room(bridge: &mut ProbeBridge, path: &str, body: &Value) -> R
             bridge.set_moderation_enabled(body["enabled"].as_bool().context("enabled required")?)
         }
         "/api/record" => bridge.request_recording(),
+        "/api/like-burst" => bridge.request_like_burst(parse_like_burst_count(body)?),
         "/api/send-message" => {
             bridge.dashboard_send(None, body["text"].as_str().context("text required")?)
         }

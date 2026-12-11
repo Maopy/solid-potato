@@ -66,6 +66,7 @@ struct State {
     directory: PathBuf,
     recording: bool,
     stopping: bool,
+    ai_hub: Option<super::ai::AiHub>,
 }
 // Bind all scoped requests to the transport's already-selected room. Preserve
 // explicit values so a conflicting or malformed page URL is rejected.
@@ -84,7 +85,13 @@ impl UserscriptHub {
             directory,
             recording,
             stopping: false,
+            ai_hub: None,
         })))
+    }
+    pub fn set_ai_hub(&self, hub: super::ai::AiHub) {
+        if let Ok(mut s) = self.0.lock() {
+            s.ai_hub = Some(hub);
+        }
     }
     fn lock_state(&self) -> Result<std::sync::MutexGuard<'_, State>> {
         self.0
@@ -156,6 +163,9 @@ impl UserscriptHub {
             if let Some(path) = &t.config_path {
                 b.set_config_path(path.clone());
             }
+            if let Some(hub) = &s.ai_hub {
+                b.set_ai_hub(hub.clone());
+            }
             let selected = t
                 .options
                 .room_profiles
@@ -202,6 +212,8 @@ impl UserscriptHub {
                     "id": r.id,
                     "label": b.anchor_name().unwrap_or("等待主播昵称"),
                     "anchor_name": b.anchor_name(),
+                    "room_identity": b.scope.room_key,
+                    "timed_summary": b.timed_summary(),
                     "url": b.scope.room_url,
                     "platform": "douyin",
                     "transport": "userscript",
@@ -262,10 +274,20 @@ impl UserscriptHub {
             .lock_bridge()?
             .dashboard_send(None, text)
     }
+    pub fn ai_snapshot(&self, id: &str) -> Result<super::bridge::AiRoomSnapshot> {
+        let room = self.dashboard_room(id)?;
+        let b = room.lock_bridge()?;
+        Ok(b.ai_snapshot(id, "抖音直播间", None))
+    }
     pub fn speech_action(&self, id: &str, enabled: bool) -> Result<Value> {
         self.dashboard_room(id)?
             .lock_bridge()?
             .request_speech(enabled)
+    }
+    pub fn like_burst(&self, id: &str, count: u32) -> Result<Value> {
+        self.dashboard_room(id)?
+            .lock_bridge()?
+            .request_like_burst(count)
     }
     pub fn dispatch(
         &self,

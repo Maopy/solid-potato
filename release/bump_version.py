@@ -92,7 +92,6 @@ def bump_version(repo, new_version, dry_run=False, allow_same=False):
     cargo_files = [
         repo / 'Cargo.toml',
         repo / 'crates' / 'live-archive-tauri' / 'Cargo.toml',
-        repo / 'crates' / 'live-archive-gui' / 'Cargo.toml',
     ]
     for path in cargo_files:
         if path.is_file() and replace_cargo_version(path, new_version, dry_run=dry_run):

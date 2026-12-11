@@ -466,7 +466,7 @@ fn delivery_actor_yaml_preflight_preserves_full_ids_and_rejects_invalid_values()
 }
 
 #[test]
-fn value_wording_yaml_to_engine_and_sqlite_uses_highest_unit_price_and_nonrepeating_pools() {
+fn value_wording_yaml_to_engine_and_sqlite_sums_combo_and_batch_gift_values() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("config.yml");
     fs::write(&path,format!("{BASE}rules:\n  gift:\n    emojis: []\n    show_quantity: false\n    variation:\n      enabled: true\n      unknown_templates: ['未知一{{nickname}}的{{gift_list}}', '未知二{{nickname}}的{{gift_list}}']\n      tiers:\n        - min_unit_value: 0\n          templates: ['普通一{{nickname}}的{{gift_list}}', '普通二{{nickname}}的{{gift_list}}']\n        - min_unit_value: 1000\n          templates: ['重点一{{nickname}}的{{gift_list}}', '重点二{{nickname}}的{{gift_list}}']\n")).unwrap();
@@ -475,14 +475,14 @@ fn value_wording_yaml_to_engine_and_sqlite_uses_highest_unit_price_and_nonrepeat
     let db = dir.path().join("journal.sqlite3");
     let mut journal = live_archive_core::moderation::journal::ProbeJournal::open(&db).unwrap();
     let mut previous = None;
-    for (i, price) in [
-        Some(999),
-        Some(999),
-        Some(1000),
-        Some(1000),
-        None,
-        None,
-        Some(u64::MAX),
+    for (i, (price, qty, expected)) in [
+        (Some(999), 1, "普通"),
+        (Some(100), 9, "普通"),
+        (Some(100), 10, "重点"),
+        (Some(1), 1000, "重点"),
+        (None, 9999, "未知"),
+        (None, 9999, "未知"),
+        (Some(u64::MAX), 9999, "未知"),
     ]
     .into_iter()
     .enumerate()
@@ -491,24 +491,17 @@ fn value_wording_yaml_to_engine_and_sqlite_uses_highest_unit_price_and_nonrepeat
         let mut e = gift(&format!("gift-{i}"), "观众", "玫瑰");
         if let EventKind::Gift(ref mut g) = e.kind {
             g.unit_value = price;
-            g.quantity = Some(9999);
+            g.quantity = Some(qty);
         }
         engine.ingest(at, e).unwrap();
         let logs = engine.advance(at + 5000).unwrap();
         let action = logs.iter().find_map(|a| a.action.as_ref()).unwrap();
-        let prefix = if i < 2 {
-            "普通"
-        } else if i < 4 {
-            "重点"
-        } else {
-            "未知"
-        };
         assert!(
-            action.text.starts_with(prefix),
-            "window {i}, value {price:?}: {}",
+            action.text.starts_with(expected),
+            "window {i}, value {price:?} x {qty}: {}",
             action.text
         );
-        assert!(!action.text.contains("9999"));
+        assert!(!action.text.contains(&qty.to_string()));
         if let Some(previous) = previous {
             assert_ne!(action.text, previous);
         }
@@ -530,20 +523,72 @@ fn value_wording_yaml_to_engine_and_sqlite_uses_highest_unit_price_and_nonrepeat
         )
         .unwrap();
     assert_eq!(stored, 7);
-    // Two low-price gifts, one high-price gift: choose by maximum unit price,
-    // never multiply a gift's price by its quantity to determine the tier.
-    let mut low = gift("mixed-low", "另一个观众", "星");
-    if let EventKind::Gift(ref mut g) = low.kind {
-        g.unit_value = Some(1);
-        g.quantity = Some(99999);
+
+    // Cumulative combo frames (1 -> 3 -> 5 -> 5 end) count as 5 units (5 * 100 = 500 < 1000),
+    // never double-counting intermediate cumulative snapshots.
+    for (idx, (qty, end)) in [(1, false), (3, false), (5, false), (5, true)]
+        .into_iter()
+        .enumerate()
+    {
+        let mut ev = gift(&format!("cum-low-{idx}"), "连击观众甲", "小心心");
+        if let EventKind::Gift(ref mut g) = ev.kind {
+            g.unit_value = Some(100);
+            g.quantity_mode = QuantityMode::Cumulative;
+            g.quantity = Some(qty);
+            g.combo_id = Some("combo-low".into());
+            g.combo_end = end;
+        }
+        engine.ingest(50_000 + idx as u64 * 200, ev).unwrap();
     }
-    let mut high = gift("mixed-high", "另一个观众", "花");
-    if let EventKind::Gift(ref mut g) = high.kind {
-        g.unit_value = Some(1000);
+    let logs = engine.advance(56_000).unwrap();
+    let low_combo_action = logs.iter().find_map(|a| a.action.as_ref()).unwrap();
+    assert!(low_combo_action.text.starts_with("普通"));
+    engine
+        .simulate_dispatch(56_000, &low_combo_action.action_id)
+        .unwrap();
+
+    // Cumulative combo frames reaching 10 units (1 -> 5 -> 10 -> 10 end) at 100 each = 1000 -> 高档("重点").
+    for (idx, (qty, end)) in [(1, false), (5, false), (10, false), (10, true)]
+        .into_iter()
+        .enumerate()
+    {
+        let mut ev = gift(&format!("cum-high-{idx}"), "连击观众乙", "小心心");
+        if let EventKind::Gift(ref mut g) = ev.kind {
+            g.unit_value = Some(100);
+            g.quantity_mode = QuantityMode::Cumulative;
+            g.quantity = Some(qty);
+            g.combo_id = Some("combo-high".into());
+            g.combo_end = end;
+        }
+        engine.ingest(60_000 + idx as u64 * 200, ev).unwrap();
     }
-    engine.ingest(50000, low).unwrap();
-    engine.ingest(51000, high).unwrap();
-    let logs = engine.advance(56000).unwrap();
+    let logs = engine.advance(66_000).unwrap();
+    let high_combo_action = logs.iter().find_map(|a| a.action.as_ref()).unwrap();
+    assert!(high_combo_action.text.starts_with("重点"));
+    engine
+        .simulate_dispatch(66_000, &high_combo_action.action_id)
+        .unwrap();
+
+    // Multiple gifts in the same 5s thank window sum their known values (400 + 300*2 + unknown = 1000).
+    let mut g1 = gift("mixed-1", "另一个观众", "星");
+    if let EventKind::Gift(ref mut g) = g1.kind {
+        g.unit_value = Some(400);
+        g.quantity = Some(1);
+    }
+    let mut g2 = gift("mixed-2", "另一个观众", "花");
+    if let EventKind::Gift(ref mut g) = g2.kind {
+        g.unit_value = Some(300);
+        g.quantity = Some(2);
+    }
+    let mut g3 = gift("mixed-unknown", "另一个观众", "神秘礼");
+    if let EventKind::Gift(ref mut g) = g3.kind {
+        g.unit_value = None;
+        g.quantity = Some(1);
+    }
+    engine.ingest(70_000, g1).unwrap();
+    engine.ingest(71_000, g2).unwrap();
+    engine.ingest(71_500, g3).unwrap();
+    let logs = engine.advance(76_500).unwrap();
     assert!(
         logs.iter()
             .find_map(|a| a.action.as_ref())

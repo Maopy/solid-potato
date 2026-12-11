@@ -107,7 +107,7 @@ const mountModerationPanel=()=>{
       likeDot.style.background=liking.enabled?'#4ade80':'#9ca3af';
       like.disabled=s.stopped||liking.picking;
       const names={waiting_clock:'等待整点',page_hidden:'页面隐藏，暂停操作',target_not_found:'未识别到原生点赞按钮',target_not_unique:'发现多个点赞控件',target_unverified:'点赞控件待确认',input_busy:'评论框正在编辑，暂停点赞',keyboard_unavailable:'快捷键不可用',backend_unavailable:'等待后台确认本时段点赞记录',click_error:'点击异常，已停止'};
-      info.textContent+='\n点赞：'+(liking.picking?'请单击原页面的点赞控件（此次不点赞，Esc 取消）':liking.enabled?(names[liking.reason]||(liking.key_held?'长按 Z 连赞中':'运行中')):'已关闭');
+      info.textContent+='\n点赞：'+(liking.picking?'请单击原页面的点赞控件（此次不点赞，Esc 取消）':liking.enabled?(names[liking.reason]||(liking.key_held?'长按 Z 连赞中':(BOOT.adapter_id==='douyin.live_page'?'短按 Z 点赞中':'运行中'))):'已关闭');
       if(liking.enabled&&liking.mode==='clock')info.textContent+=' · 本批剩余 '+liking.remaining+(liking.next_at_ms?' · 下次 '+new Date(liking.next_at_ms).toLocaleTimeString(): '');
       info.textContent+=' · 已操作 '+liking.total_attempts+' 次';
     }

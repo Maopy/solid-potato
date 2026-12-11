@@ -28,12 +28,6 @@ class BumpVersionTest(unittest.TestCase):
             json.dumps({'productName': '直播助手', 'version': version}),
             encoding='utf-8',
         )
-        gui = root / 'crates' / 'live-archive-gui'
-        gui.mkdir(parents=True)
-        (gui / 'Cargo.toml').write_text(
-            f'[package]\nname = "live-archive-gui"\nversion = "{version}"\n',
-            encoding='utf-8',
-        )
 
     def test_bumps_all_manifests_and_scaffolds_release_notes(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -41,7 +35,7 @@ class BumpVersionTest(unittest.TestCase):
             self.make_repo(repo, '0.5.28')
             current, changed = bump.bump_version(repo, '0.5.29')
             self.assertEqual(current, '0.5.28')
-            self.assertEqual(len(changed), 5)
+            self.assertEqual(len(changed), 4)
             self.assertIn('version = "0.5.29"', (repo / 'Cargo.toml').read_text(encoding='utf-8'))
             self.assertIn(
                 'version = "0.5.29"',
@@ -50,10 +44,6 @@ class BumpVersionTest(unittest.TestCase):
             self.assertEqual(
                 json.loads((repo / 'crates/live-archive-tauri/tauri.conf.json').read_text(encoding='utf-8'))['version'],
                 '0.5.29',
-            )
-            self.assertIn(
-                'version = "0.5.29"',
-                (repo / 'crates/live-archive-gui/Cargo.toml').read_text(encoding='utf-8'),
             )
             notes = repo / 'docs/releases/moderation-release-0.5.29.md'
             self.assertTrue(notes.is_file())
@@ -75,7 +65,7 @@ class BumpVersionTest(unittest.TestCase):
             repo = Path(tmp)
             self.make_repo(repo, '0.5.28')
             _, changed = bump.bump_version(repo, '0.5.29', dry_run=True)
-            self.assertEqual(len(changed), 5)
+            self.assertEqual(len(changed), 4)
             self.assertIn('version = "0.5.28"', (repo / 'Cargo.toml').read_text(encoding='utf-8'))
             self.assertFalse((repo / 'docs/releases/moderation-release-0.5.29.md').exists())
 

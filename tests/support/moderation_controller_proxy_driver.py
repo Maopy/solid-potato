@@ -44,6 +44,9 @@ async def main():
         body=dict(v=1,connection_id=pair['connection_id'],binding_id=pair['binding_id'],chunks=[dict(seq=1,capture_id='same-id',captured_at_ms=1,channel='native_bridge',category='dispatch',encoding='json_utf8_base64',part=0,parts=1,data='e30=')])
         response=await call(r,'raw',body,pair['token']);assert response.status_code==200
     a=next(r for r in routes if r['id']=='a');b=next(r for r in routes if r['id']=='b');p=pairs['a']
+    for ep in ['likes/claim','likes/tick']:
+        res=await call(a,ep,dict(v=1,connection_id=p['connection_id'],binding_id=p['binding_id'],page_url='https://'+a['host']+a['path'],room_identity='host-a'),p['token'])
+        assert res.status_code==422, (ep, res.status_code, res.raw_content)
     cross=await call(b,'poll',dict(v=1,connection_id=p['connection_id'],binding_id=p['binding_id'],page_url='https://'+b['host']+b['path']),p['token']);assert cross.status_code==422
     for path in ['/__live_archive/moderation/v1/events','/__live_archive/moderation/v2/tasks/missing/raw']:
         f=flow(a['host'],path,'https://'+a['host']+a['path']);await ns['request'](f);assert f.response.status_code==403

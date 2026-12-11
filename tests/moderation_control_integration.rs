@@ -103,6 +103,23 @@ impl Client {
     }
 }
 #[test]
+fn user_data_directory_is_shared_across_release_locations() {
+    let a = tempfile::tempdir().unwrap();
+    let b = tempfile::tempdir().unwrap();
+    let path_a = setup(a.path());
+    let path_b = setup(b.path());
+    for path in [&path_a, &path_b] {
+        let yaml = std::fs::read_to_string(path).unwrap().replace("directory: data", "directory: '@user-data'");
+        std::fs::write(path, yaml).unwrap();
+    }
+    let dir_a = LoadedControl::load(&path_a).unwrap().config.directory;
+    let dir_b = LoadedControl::load(&path_b).unwrap().config.directory;
+    assert_eq!(dir_a, dir_b);
+    assert_eq!(dir_a, directories::ProjectDirs::from("io", "livearchive", "LiveArchive").unwrap().data_local_dir().join("moderation"));
+    assert!(!a.path().join("data").exists());
+}
+
+#[test]
 fn controller_preflight_rejects_conflicts_before_creating_data_or_proxy() {
     let temp = tempfile::tempdir().unwrap();
     let path = setup(temp.path());

@@ -57,6 +57,7 @@ fn patch_values(patch: &super::bridge::RoomRulesPatch) -> Result<Value> {
         ("welcome_enabled", "welcome", "enabled"),
         ("welcome_template", "welcome", "template"),
         ("supporter_welcome_enabled", "supporter_welcome", "enabled"),
+        ("supporter_star_guardian", "supporter_welcome", "star_guardian"),
         (
             "supporter_welcome_template",
             "supporter_welcome",
@@ -74,6 +75,13 @@ fn patch_values(patch: &super::bridge::RoomRulesPatch) -> Result<Value> {
     }
     if !input["gift_variation_enabled"].is_null() {
         out["rules"]["gift"]["variation"]["enabled"] = input["gift_variation_enabled"].clone();
+    }
+    if input
+        .as_object()
+        .is_some_and(|obj| obj.contains_key("supporter_min_fansclub_level"))
+    {
+        out["rules"]["supporter_welcome"]["min_fansclub_level"] =
+            input["supporter_min_fansclub_level"].clone();
     }
     for key in ["timed_messages", "keyword_replies", "likes"] {
         if !input[key].is_null() {
@@ -136,7 +144,7 @@ pub(crate) fn save_rule_overlay(
         .as_object()
         .context("invalid configuration patch")?
     {
-        if !value.is_null() {
+        if !value.is_null() || key == "supporter_min_fansclub_level" {
             combined[key] = value.clone();
         }
     }
